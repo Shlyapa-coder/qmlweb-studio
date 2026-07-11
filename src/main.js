@@ -1,4 +1,11 @@
 import "./style.css";
+import { basicSetup, EditorView } from "codemirror";
+import { EditorState } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
+import { indentUnit, StreamLanguage } from "@codemirror/language";
+import { indentWithTab } from "@codemirror/commands";
+import { lintGutter, setDiagnostics } from "@codemirror/lint";
+import { oneDark } from "@codemirror/theme-one-dark";
 import { createPreviewDocument } from "./preview-frame.js";
 import { examples, defaultExampleId } from "./examples.js";
 
@@ -43,6 +50,13 @@ app.innerHTML = `
             <input id="viewport-height" type="number" min="100" max="2000" step="10" />
           </label>
         </div>
+
+        <button
+          id="sync-viewport-button"
+          class="button button-secondary button-compact"
+          type="button"
+          title="Взять width и height из Main.qml"
+        >Из QML</button>
 
         <label class="toggle">
           <input id="fit-preview" type="checkbox" />
@@ -90,7 +104,7 @@ app.innerHTML = `
             </div>
           </aside>
 
-          <textarea id="editor" aria-label="Редактор QML" spellcheck="false"></textarea>
+          <div id="editor" aria-label="Редактор QML"></div>
         </div>
       </article>
 
@@ -130,7 +144,7 @@ app.innerHTML = `
   </main>
 `;
 
-const editor = document.querySelector("#editor");
+const editorHost = document.querySelector("#editor");
 const preview = document.querySelector("#preview");
 const runButton = document.querySelector("#run-button");
 const resetButton = document.querySelector("#reset-button");
@@ -144,6 +158,7 @@ const autoRun = document.querySelector("#auto-run");
 const fitPreview = document.querySelector("#fit-preview");
 const viewportWidth = document.querySelector("#viewport-width");
 const viewportHeight = document.querySelector("#viewport-height");
+const syncViewportButton = document.querySelector("#sync-viewport-button");
 const activeFileLabel = document.querySelector("#active-file-label");
 const fileList = document.querySelector("#file-list");
 const addFileButton = document.querySelector("#add-file");
@@ -195,6 +210,8 @@ function readStoredProject() {
 let projectFiles = readStoredProject();
 let activeFile = localStorage.getItem(ACTIVE_FILE_KEY) || "Main.qml";
 let diagnostics = [];
+let editorView;
+let isProgrammaticEditorUpdate = false;
 
 if (typeof projectFiles[activeFile] !== "string") {
   activeFile = "Main.qml";
@@ -208,6 +225,250 @@ viewportHeight.value = localStorage.getItem(VIEWPORT_HEIGHT_KEY) || "360";
 
 let saveTimer;
 let autoRunTimer;
+
+
+const qmlKeywords = new Set([
+  "as",
+  "default",
+  "else",
+  "enum",
+  "for",
+  "function",
+  "if",
+  "import",
+  "in",
+  "instanceof",
+  "new",
+  "on",
+  "pragma",
+  "property",
+  "readonly",
+  "required",
+  "return",
+  "signal",
+  "switch",
+  "this",
+  "typeof",
+  "var",
+  "while"
+]);
+
+const qmlLiterals = new Set([
+  "false",
+  "null",
+  "true",
+  "undefined"
+]);
+
+const qmlLanguage = StreamLanguage.define({
+  startState() {
+    return {
+      blockComment: false
+    };
+  },
+
+  token(stream, state) {
+    if (state.blockComment) {
+      if (stream.skipTo("*/")) {
+        stream.match("*/");
+        state.blockComment = false;
+      } else {
+        stream.skipToEnd();
+      }
+
+      return "comment";
+    }
+
+    if (stream.match("//")) {
+      stream.skipToEnd();
+      return "comment";
+    }
+
+    if (stream.match("/*")) {
+      state.blockComment = true;
+      return "comment";
+    }
+
+    if (stream.match(/"(?:[^"\\]|\\.)*"?/)) {
+      return "string";
+    }
+
+    if (stream.match(/'(?:[^'\\]|\\.)*'?/)) {
+      return "string";
+    }
+
+    if (stream.match(/(?:0x[\da-fA-F]+|\d+(?:\.\d+)?)/)) {
+      return "number";
+    }
+
+    if (stream.match(/[A-Za-z_][A-Za-z0-9_]*/)) {
+      const value = stream.current();
+
+      if (qmlKeywords.has(value)) {
+        return "keyword";
+      }
+
+      if (qmlLiterals.has(value)) {
+        return "bool";
+      }
+
+      if (/^[A-Z]/.test(value)) {
+        return "typeName";
+      }
+
+      if (stream.peek() === ":") {
+        return "propertyName";
+      }
+
+      return "variableName";
+    }
+
+    if (stream.match(/[+\-*/%=!<>?:&|.^~]+/)) {
+      return "operator";
+    }
+
+    stream.next();
+    return null;
+  }
+});
+
+function getEditorValue() {
+  return editorView?.state.doc.toString() || "";
+}
+
+function setEditorValue(value) {
+  if (!editorView) {
+    return;
+  }
+
+  isProgrammaticEditorUpdate = true;
+
+  editorView.dispatch({
+    changes: {
+      from: 0,
+      to: editorView.state.doc.length,
+      insert: value
+    },
+    selection: {
+      anchor: 0
+    }
+  });
+
+  isProgrammaticEditorUpdate = false;
+}
+
+function handleEditorDocumentChange() {
+  if (isProgrammaticEditorUpdate) {
+    return;
+  }
+
+  projectFiles[activeFile] = getEditorValue();
+  saveState.textContent = "Сохранение…";
+
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    persistProject();
+    saveState.textContent = "Сохранено локально";
+  }, 250);
+
+  if (autoRun.checked) {
+    clearTimeout(autoRunTimer);
+    autoRunTimer = setTimeout(runPreview, 700);
+  }
+}
+
+function createEditor() {
+  editorView = new EditorView({
+    parent: editorHost,
+    state: EditorState.create({
+      doc: "",
+      extensions: [
+        basicSetup,
+        oneDark,
+        qmlLanguage,
+        lintGutter(),
+        indentUnit.of("    "),
+        keymap.of([indentWithTab]),
+        EditorView.lineWrapping,
+        EditorView.updateListener.of(update => {
+          if (update.docChanged) {
+            handleEditorDocumentChange();
+          }
+        }),
+        EditorView.theme({
+          "&": {
+            height: "100%",
+            minHeight: "560px",
+            backgroundColor: "#090e17"
+          },
+          ".cm-scroller": {
+            overflow: "auto",
+            fontFamily:
+              '"SFMono-Regular", Consolas, "Liberation Mono", monospace',
+            fontSize: "14px",
+            lineHeight: "1.62"
+          },
+          ".cm-content": {
+            minHeight: "560px",
+            padding: "16px 0"
+          },
+          ".cm-gutters": {
+            backgroundColor: "#090e17",
+            borderRight: "1px solid #20293a",
+            color: "#475569"
+          },
+          ".cm-activeLineGutter": {
+            backgroundColor: "#111827"
+          },
+          ".cm-activeLine": {
+            backgroundColor: "rgba(37, 99, 235, 0.08)"
+          },
+          ".cm-selectionBackground": {
+            backgroundColor: "rgba(59, 130, 246, 0.28) !important"
+          }
+        })
+      ]
+    })
+  });
+}
+
+function offsetForLocation(document, line = 1, column = 1) {
+  const safeLine = Math.max(1, Math.min(line, document.lines));
+  const lineInfo = document.line(safeLine);
+  const safeColumn = Math.max(
+    1,
+    Math.min(column, lineInfo.length + 1)
+  );
+
+  return lineInfo.from + safeColumn - 1;
+}
+
+function updateEditorDiagnostics() {
+  if (!editorView) {
+    return;
+  }
+
+  const editorDiagnostics = diagnostics
+    .filter(item => item.fileName === activeFile)
+    .map(item => {
+      const from = offsetForLocation(
+        editorView.state.doc,
+        Number.isFinite(item.line) ? item.line : 1,
+        Number.isFinite(item.column) ? item.column : 1
+      );
+
+      return {
+        from,
+        to: Math.min(from + 1, editorView.state.doc.length),
+        severity: "error",
+        message: item.message || "Ошибка QML"
+      };
+    });
+
+  editorView.dispatch(
+    setDiagnostics(editorView.state, editorDiagnostics)
+  );
+}
 
 function persistProject() {
   localStorage.setItem(PROJECT_KEY, JSON.stringify(projectFiles));
@@ -367,28 +628,33 @@ function renderFileList() {
 
 function renderEditor() {
   activeFileLabel.textContent = activeFile;
-  editor.value = projectFiles[activeFile] || "";
+  setEditorValue(projectFiles[activeFile] || "");
   deleteFileButton.disabled = activeFile === "Main.qml";
   renderFileList();
+  updateEditorDiagnostics();
 }
 
 function setEditorSelection(line = 1, column = 1) {
-  const lines = editor.value.split("\n");
-  const safeLine = Math.max(1, Math.min(line, lines.length));
-  const lineStart = lines
-    .slice(0, safeLine - 1)
-    .reduce((total, current) => total + current.length + 1, 0);
+  if (!editorView) {
+    return;
+  }
 
-  const safeColumn = Math.max(
-    1,
-    Math.min(column, (lines[safeLine - 1] || "").length + 1)
+  const offset = offsetForLocation(
+    editorView.state.doc,
+    line,
+    column
   );
 
-  const offset = lineStart + safeColumn - 1;
+  editorView.dispatch({
+    selection: {
+      anchor: offset
+    },
+    effects: EditorView.scrollIntoView(offset, {
+      y: "center"
+    })
+  });
 
-  editor.focus();
-  editor.setSelectionRange(offset, offset);
-  editor.scrollTop = Math.max(0, (safeLine - 4) * 24);
+  editorView.focus();
 }
 
 function openDiagnostic(diagnostic) {
@@ -424,6 +690,7 @@ function renderDiagnostics(items = []) {
     empty.className = "problem-empty";
     empty.textContent = "Ошибок нет.";
     problemsList.appendChild(empty);
+    updateEditorDiagnostics();
     return;
   }
 
@@ -453,10 +720,12 @@ function renderDiagnostics(items = []) {
     item.addEventListener("click", () => openDiagnostic(diagnostic));
     problemsList.appendChild(item);
   });
+
+  updateEditorDiagnostics();
 }
 
 function saveActiveFile() {
-  projectFiles[activeFile] = editor.value;
+  projectFiles[activeFile] = getEditorValue();
   persistProject();
 }
 
@@ -474,44 +743,13 @@ function validateFileName(fileName) {
   return /^[A-Za-z_][A-Za-z0-9_/-]*\.qml$/.test(fileName);
 }
 
-editor.addEventListener("input", () => {
-  projectFiles[activeFile] = editor.value;
-  saveState.textContent = "Сохранение…";
-
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    persistProject();
-    saveState.textContent = "Сохранено локально";
-  }, 250);
-
-  if (autoRun.checked) {
-    clearTimeout(autoRunTimer);
-    autoRunTimer = setTimeout(runPreview, 700);
-  }
-});
-
-editor.addEventListener("keydown", event => {
-  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-    event.preventDefault();
-    runPreview();
-  }
-
-  if (event.key === "Tab") {
-    event.preventDefault();
-
-    const start = editor.selectionStart;
-    const end = editor.selectionEnd;
-
-    editor.setRangeText("    ", start, end, "end");
-    editor.dispatchEvent(new Event("input"));
-  }
-});
 
 exampleSelect.addEventListener("change", () => {
   currentExampleId = exampleSelect.value;
   localStorage.setItem(EXAMPLE_KEY, currentExampleId);
   resetProjectFromExample();
   updateTestNote();
+  syncViewportFromMainQml({ run: false, notify: false });
   runPreview();
 });
 
@@ -580,6 +818,72 @@ function getViewport() {
     width: clampViewportValue(viewportWidth.value, 560),
     height: clampViewportValue(viewportHeight.value, 360)
   };
+}
+
+function detectRootViewport(source) {
+  const firstBrace = source.indexOf("{");
+
+  if (firstBrace < 0) {
+    return null;
+  }
+
+  const nextBrace = source.indexOf("{", firstBrace + 1);
+  const rootHeader = source.slice(
+    firstBrace + 1,
+    nextBrace >= 0 ? nextBrace : source.length
+  );
+
+  const widthMatch = rootHeader.match(
+    /^\s*width\s*:\s*(\d+(?:\.\d+)?)\s*$/m
+  );
+
+  const heightMatch = rootHeader.match(
+    /^\s*height\s*:\s*(\d+(?:\.\d+)?)\s*$/m
+  );
+
+  if (!widthMatch || !heightMatch) {
+    return null;
+  }
+
+  return {
+    width: clampViewportValue(widthMatch[1], 560),
+    height: clampViewportValue(heightMatch[1], 360)
+  };
+}
+
+function syncViewportFromMainQml({ run = true, notify = true } = {}) {
+  saveActiveFile();
+
+  const detected = detectRootViewport(projectFiles["Main.qml"] || "");
+
+  if (!detected) {
+    if (notify) {
+      appendConsole(
+        "Не удалось найти числовые width и height в корневом элементе Main.qml.",
+        "warn"
+      );
+    }
+
+    return false;
+  }
+
+  viewportWidth.value = String(detected.width);
+  viewportHeight.value = String(detected.height);
+
+  localStorage.setItem(VIEWPORT_WIDTH_KEY, viewportWidth.value);
+  localStorage.setItem(VIEWPORT_HEIGHT_KEY, viewportHeight.value);
+
+  if (notify) {
+    appendConsole(
+      `Viewport взят из Main.qml: ${detected.width}×${detected.height}.`
+    );
+  }
+
+  if (run) {
+    runPreview();
+  }
+
+  return true;
 }
 
 function saveViewportAndRun() {
@@ -709,10 +1013,31 @@ window.addEventListener("message", event => {
   }
 });
 
+syncViewportButton.addEventListener("click", () => {
+  syncViewportFromMainQml();
+});
+
+editorHost.addEventListener(
+  "keydown",
+  event => {
+    if (
+      event.key === "Enter" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      runPreview();
+    }
+  },
+  true
+);
+
 runButton.addEventListener("click", runPreview);
 
 resetButton.addEventListener("click", () => {
   resetProjectFromExample();
+  syncViewportFromMainQml({ run: false, notify: false });
   saveState.textContent = "Проект сброшен";
   runPreview();
 });
@@ -747,6 +1072,7 @@ projectFileInput.addEventListener("change", async () => {
 
 clearConsoleButton.addEventListener("click", clearConsole);
 
+createEditor();
 updateTestNote();
 renderEditor();
 runPreview();
