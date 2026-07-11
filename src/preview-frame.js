@@ -1,7 +1,15 @@
 const LOCAL_ENGINE = "/vendor/qt.js";
 const CDN_ENGINE = "https://cdn.jsdelivr.net/npm/qmlweb@0.2.0/lib/qt.js";
 
-export function createPreviewDocument(qmlSource) {
+function clampViewportValue(value, fallback) {
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(2000, Math.max(100, number));
+}
+
+export function createPreviewDocument(qmlSource, viewport = {}) {
+  const viewportWidth = clampViewportValue(viewport.width, 560);
+  const viewportHeight = clampViewportValue(viewport.height, 360);
   const encodedSource = JSON.stringify(qmlSource).replace(/</g, "\\u003c");
 
   return `<!doctype html>
@@ -25,7 +33,7 @@ export function createPreviewDocument(qmlSource) {
       background-size: 24px 24px;
       background-position: 0 0, 0 12px, 12px -12px, -12px 0;
     }
-    #qml-root { position: relative; min-width: 1px; min-height: 1px; }
+    #qml-root { position: relative; width: ${viewportWidth}px; height: ${viewportHeight}px; }
     #loading {
       position: fixed;
       inset: 0;
@@ -105,7 +113,13 @@ export function createPreviewDocument(qmlSource) {
 
         const loading = document.getElementById("loading");
         if (loading) loading.remove();
-        send("ready", { engineSource });
+        send("ready", {
+          engineSource,
+          viewport: {
+            width: ${viewportWidth},
+            height: ${viewportHeight}
+          }
+        });
       } catch (error) {
         const loading = document.getElementById("loading");
         if (loading) loading.textContent = "Ошибка запуска";

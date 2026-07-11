@@ -5,6 +5,8 @@ import { examples, defaultExampleId } from "./examples.js";
 const STORAGE_KEY = "qmlweb-studio-source";
 const EXAMPLE_KEY = "qmlweb-studio-example";
 const AUTO_RUN_KEY = "qmlweb-studio-auto-run";
+const VIEWPORT_WIDTH_KEY = "qmlweb-studio-viewport-width";
+const VIEWPORT_HEIGHT_KEY = "qmlweb-studio-viewport-height";
 const app = document.querySelector("#app");
 
 const exampleOptions = Object.entries(examples)
@@ -23,6 +25,17 @@ app.innerHTML = `
           <span>Тест</span>
           <select id="example-select">${exampleOptions}</select>
         </label>
+        <div class="viewport-fields" aria-label="Размер QML viewport">
+          <label class="field field-compact">
+            <span>Ширина</span>
+            <input id="viewport-width" type="number" min="100" max="2000" step="10" />
+          </label>
+          <span class="viewport-separator">×</span>
+          <label class="field field-compact">
+            <span>Высота</span>
+            <input id="viewport-height" type="number" min="100" max="2000" step="10" />
+          </label>
+        </div>
         <label class="toggle">
           <input id="auto-run" type="checkbox" />
           <span>Автозапуск</span>
@@ -75,12 +88,16 @@ const saveState = document.querySelector("#save-state");
 const exampleSelect = document.querySelector("#example-select");
 const testNote = document.querySelector("#test-note");
 const autoRun = document.querySelector("#auto-run");
+const viewportWidth = document.querySelector("#viewport-width");
+const viewportHeight = document.querySelector("#viewport-height");
 
 let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
 if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
 
 exampleSelect.value = currentExampleId;
 autoRun.checked = localStorage.getItem(AUTO_RUN_KEY) === "true";
+viewportWidth.value = localStorage.getItem(VIEWPORT_WIDTH_KEY) || "560";
+viewportHeight.value = localStorage.getItem(VIEWPORT_HEIGHT_KEY) || "360";
 editor.value = localStorage.getItem(STORAGE_KEY) || examples[currentExampleId].qml;
 updateTestNote();
 
@@ -129,6 +146,35 @@ autoRun.addEventListener("change", () => {
   localStorage.setItem(AUTO_RUN_KEY, String(autoRun.checked));
 });
 
+function clampViewportValue(value, fallback) {
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.min(2000, Math.max(100, number));
+}
+
+function getViewport() {
+  return {
+    width: clampViewportValue(viewportWidth.value, 560),
+    height: clampViewportValue(viewportHeight.value, 360)
+  };
+}
+
+function saveViewportAndRun() {
+  const viewport = getViewport();
+  viewportWidth.value = String(viewport.width);
+  viewportHeight.value = String(viewport.height);
+  localStorage.setItem(VIEWPORT_WIDTH_KEY, String(viewport.width));
+  localStorage.setItem(VIEWPORT_HEIGHT_KEY, String(viewport.height));
+
+  if (autoRun.checked) {
+    clearTimeout(autoRunTimer);
+    autoRunTimer = setTimeout(runPreview, 350);
+  }
+}
+
+viewportWidth.addEventListener("change", saveViewportAndRun);
+viewportHeight.addEventListener("change", saveViewportAndRun);
+
 function updateTestNote() {
   const example = examples[currentExampleId];
   testNote.innerHTML = `<strong>${example.name}:</strong> ${example.note}`;
@@ -158,7 +204,7 @@ function runPreview() {
   setRuntimeState("Запуск…", "loading");
   clearConsole();
   appendConsole("Создаётся новый изолированный QML runtime…");
-  preview.srcdoc = createPreviewDocument(editor.value);
+  preview.srcdoc = createPreviewDocument(editor.value, getViewport());
 }
 
 window.addEventListener("message", event => {
@@ -170,7 +216,10 @@ window.addEventListener("message", event => {
   if (data.type === "ready") {
     setRuntimeState("Работает", "ready");
     const source = data.engineSource?.includes("/vendor/") ? "локальный runtime" : "CDN runtime";
-    appendConsole(`QML успешно запущен · ${source}.`);
+    const viewport = data.viewport
+      ? `${Math.round(data.viewport.width)}×${Math.round(data.viewport.height)}`
+      : "размер неизвестен";
+    appendConsole(`QML успешно запущен · ${source} · viewport ${viewport}.`);
   }
 
   if (data.type === "log") {

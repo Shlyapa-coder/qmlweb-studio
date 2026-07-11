@@ -1,6 +1,8 @@
 ;(function(global) {
 var _slicedToArray = function () { function sliceIterator(arr, i) { var _arr = []; var _n = true; var _d = false; var _e = undefined; try { for (var _i = arr[Symbol.iterator](), _s; !(_n = (_s = _i.next()).done); _n = true) { _arr.push(_s.value); if (i && _arr.length === i) break; } } catch (err) { _d = true; _e = err; } finally { try { if (!_n && _i["return"]) _i["return"](); } finally { if (_d) throw _e; } } return _arr; } return function (arr, i) { if (Array.isArray(arr)) { return arr; } else if (Symbol.iterator in Object(arr)) { return sliceIterator(arr, i); } else { throw new TypeError("Invalid attempt to destructure non-iterable instance"); } }; }();
 
+var _get = function get(object, property, receiver) { if (object === null) object = Function.prototype; var desc = Object.getOwnPropertyDescriptor(object, property); if (desc === undefined) { var parent = Object.getPrototypeOf(object); if (parent === null) { return undefined; } else { return get(parent, property, receiver); } } else if ("value" in desc) { return desc.value; } else { var getter = desc.get; if (getter === undefined) { return undefined; } return getter.call(receiver); } };
+
 var _typeof = typeof Symbol === "function" && typeof Symbol.iterator === "symbol" ? function (obj) { return typeof obj; } : function (obj) { return obj && typeof Symbol === "function" && obj.constructor === Symbol && obj !== Symbol.prototype ? "symbol" : typeof obj; };
 
 var _createClass = function () { function defineProperties(target, props) { for (var i = 0; i < props.length; i++) { var descriptor = props[i]; descriptor.enumerable = descriptor.enumerable || false; descriptor.configurable = true; if ("value" in descriptor) descriptor.writable = true; Object.defineProperty(target, descriptor.key, descriptor); } } return function (Constructor, protoProps, staticProps) { if (protoProps) defineProperties(Constructor.prototype, protoProps); if (staticProps) defineProperties(Constructor, staticProps); return Constructor; }; }();
@@ -86,6 +88,15 @@ var QObject = function () {
     value: function destroy() {
       this.$delete();
     }
+  }, {
+    key: "$toString",
+    value: function $toString() {
+      for (var _len = arguments.length, args = Array(_len), _key = 0; _key < _len; _key++) {
+        args[_key] = arguments[_key];
+      }
+
+      return this.constructor.name + "(" + args.join(", ") + ")";
+    }
   }]);
 
   return QObject;
@@ -119,81 +130,1522 @@ var JSItemModel = function () {
 
 QmlWeb.JSItemModel = JSItemModel;
 
-// TODO complete implementation (with attributes `r`,`g` and `b`).
-
 var QColor = function () {
-  function QColor(val) {
+  function QColor() {
     _classCallCheck(this, QColor);
 
-    this.$value = "black";
-    if (val instanceof QColor) {
+    this.$changed = new QmlWeb.Signal();
+    this.$r = this.$g = this.$b = 0;
+    this.$a = 1;
+    var val = arguments.length <= 0 ? undefined : arguments[0];
+    if (arguments.length >= 3) {
+      this.$r = arguments.length <= 0 ? undefined : arguments[0];
+      this.$g = arguments.length <= 1 ? undefined : arguments[1];
+      this.$b = arguments.length <= 2 ? undefined : arguments[2];
+      if (arguments.length >= 4) {
+        this.$a = arguments.length <= 3 ? undefined : arguments[3];
+      }
+    } else if (val instanceof QColor) {
       // Copy constructor
-      this.$value = val.$value;
+      this.$a = val.a;
+      this.$r = val.r;
+      this.$g = val.g;
+      this.$b = val.b;
     } else if (typeof val === "string") {
-      this.$value = val.toLowerCase();
-    } else if (typeof val === "number") {
-      // we assume it is int value and must be converted to css hex with padding
-      var rgb = (Math.round(val) + 0x1000000).toString(16).substr(-6);
-      this.$value = "#" + rgb;
+      var lval = val.toLowerCase();
+      if (QColor.colormap[lval]) {
+        var rgb = QColor.colormap[lval];
+        this.$r = rgb[0] / 255;
+        this.$g = rgb[1] / 255;
+        this.$b = rgb[2] / 255;
+      } else if (lval === "transparent") {
+        this.$a = 0;
+      } else if (lval[0] === "#") {
+        var hex = lval.substr(1);
+        if (hex.length === 3) {
+          this.$r = parseInt(hex[0], 16) / 15;
+          this.$g = parseInt(hex[1], 16) / 15;
+          this.$b = parseInt(hex[2], 16) / 15;
+        } else {
+          var _rgb = hex.match(/.{2}/g).map(function (x) {
+            return parseInt(x, 16);
+          });
+          if (_rgb.length === 4) {
+            this.$a = _rgb.shift() / 255;
+          }
+          this.$r = _rgb[0] / 255;
+          this.$g = _rgb[1] / 255;
+          this.$b = _rgb[2] / 255;
+        }
+      } else {
+        throw new Error("Can not convert " + val + " to color");
+      }
+    } else if (typeof val !== "undefined") {
+      throw new Error("Can not assign " + (typeof val === "undefined" ? "undefined" : _typeof(val)) + " to QColor");
     }
   }
 
   _createClass(QColor, [{
     key: "toString",
     value: function toString() {
-      return this.$value;
+      if (this.$string) return this.$string;
+      var argb = [this.$a, this.$r, this.$g, this.$b].map(function (x) {
+        return (Math.round(x * 255) + 0x100).toString(16).substr(-2);
+      });
+      if (argb[0] === "ff") {
+        argb.shift(); // We don't need alpha if it's ff
+      }
+      this.$string = "#" + argb.join("");
+      return "#" + argb.join("");
     }
   }, {
-    key: "$get",
-    value: function $get() {
-      // Returns the same instance for all equivalent colors.
-      // NOTE: the returned value should not be changed using method calls, if
-      // those would be added in the future, the returned value should be wrapped.
-      if (!QColor.$colors[this.$value]) {
-        if (QColor.$colorsCount >= QColor.comparableColorsLimit) {
-          // Too many colors created, bail out to avoid memory hit
-          return this;
-        }
-        QColor.$colors[this.$value] = this;
-        QColor.$colorsCount++;
-        if (QColor.$colorsCount === QColor.comparableColorsLimit) {
-          console.warn("QmlWeb: the number of QColor instances reached the limit set in", "QmlWeb.QColor.comparableColorsLimit. Further created colors would", "not be comparable to avoid memory hit.");
-        }
+    key: "$css",
+    get: function get() {
+      if (this.$cssValue) return this.$cssValue;
+      if (this.$a === 1) {
+        this.$cssValue = this.toString();
+      } else if (this.$a === 0) {
+        this.$cssValue = "transparent";
+      } else {
+        var intr = Math.round(this.$r * 255);
+        var intg = Math.round(this.$g * 255);
+        var intb = Math.round(this.$b * 255);
+        this.$cssValue = "rgba(" + intr + "," + intg + "," + intb + "," + this.$a + ")";
       }
-      return QColor.$colors[this.$value];
+      return this.$cssValue;
+    }
+  }, {
+    key: "r",
+    get: function get() {
+      return this.$r;
+    },
+    set: function set(r) {
+      this.$r = r;
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "g",
+    get: function get() {
+      return this.$g;
+    },
+    set: function set(g) {
+      this.$g = g;
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "b",
+    get: function get() {
+      return this.$b;
+    },
+    set: function set(b) {
+      this.$b = b;
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "a",
+    get: function get() {
+      return this.$a;
+    },
+    set: function set(a) {
+      this.$a = a;
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hsvHue",
+    get: function get() {
+      var v = this.hsvValue;
+      var m = Math.min(this.$r, this.$g, this.$b);
+      if (v === m) return -1;
+      if (v === this.$r) return ((this.$g - this.$b) / (v - m) + 1) % 1 / 6;
+      if (v === this.$g) return ((this.$b - this.$r) / (v - m) + 2) / 6;
+      if (v === this.$b) return ((this.$r - this.$g) / (v - m) + 4) / 6;
+      throw new Error();
+    },
+    set: function set(h) {
+      var rgb = QColor.$hsv(h, this.hsvSaturation, this.hsvValue);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hsvSaturation",
+    get: function get() {
+      var v = this.hsvValue;
+      if (v === 0) return 0;
+      return 1 - Math.min(this.$r, this.$g, this.$b) / v;
+    },
+    set: function set(s) {
+      var rgb = QColor.$hsv(this.hsvHue, s, this.hsvValue);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hsvValue",
+    get: function get() {
+      return Math.max(this.$r, this.$g, this.$b);
+    },
+    set: function set(v) {
+      var rgb = QColor.$hsv(this.hsvHue, this.hsvSaturation, v);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hslHue",
+    get: function get() {
+      return this.hsvHue;
+    },
+    set: function set(h) {
+      var rgb = QColor.$hsl(h, this.hslSaturation, this.hslLightness);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hslSaturation",
+    get: function get() {
+      var max = Math.max(this.$r, this.$g, this.$b);
+      var min = Math.min(this.$r, this.$g, this.$b);
+      if (max === min) return 0;
+      return (max - min) / (1 - Math.abs(1 - max - min));
+    },
+    set: function set(s) {
+      var rgb = QColor.$hsl(this.hslHue, s, this.hslLightness);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }, {
+    key: "hslLightness",
+    get: function get() {
+      var max = Math.max(this.$r, this.$g, this.$b);
+      var min = Math.min(this.$r, this.$g, this.$b);
+      return (max + min) / 2;
+    },
+    set: function set(l) {
+      var rgb = QColor.$hsl(this.hslHue, this.hslSaturation, l);
+      this.$r = rgb[0];
+      this.$g = rgb[1];
+      this.$b = rgb[2];
+      this.$string = this.$cssValue = null;
+      this.$changed.execute();
+    }
+  }], [{
+    key: "$hsv",
+    value: function $hsv(h, s, v) {
+      var c = v * s;
+      var m = v - c;
+      return QColor.$hcma(h, c, m);
+    }
+  }, {
+    key: "$hsl",
+    value: function $hsl(h, s, l) {
+      var c = (1 - Math.abs(2 * l - 1)) * s;
+      var m = l - c / 2;
+      return QColor.$hcma(h, c, m);
+    }
+  }, {
+    key: "$hcma",
+    value: function $hcma(h, c, m) {
+      var hh = h > 0 ? h * 6 % 6 : 0;
+      var x = c * (1 - Math.abs(hh % 2 - 1));
+      var rgb = void 0;
+      switch (Math.floor(hh)) {
+        case 0:
+          rgb = [c, x, 0];
+          break;
+        case 1:
+          rgb = [x, c, 0];
+          break;
+        case 2:
+          rgb = [0, c, x];
+          break;
+        case 3:
+          rgb = [0, x, c];
+          break;
+        case 4:
+          rgb = [x, 0, c];
+          break;
+        case 5:
+          rgb = [c, 0, x];
+          break;
+      }
+      return rgb.map(function (y) {
+        return Math.min(1, y + m);
+      });
+    }
+  }, {
+    key: "darker",
+    value: function darker(baseColor) {
+      var factor = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 2;
+
+      var color = baseColor instanceof QColor ? baseColor : new QColor(baseColor);
+      var v = color.hsvValue / factor;
+      // Undocumented in Qt, but this matches the observed Qt behaviour
+      var s = color.hsvSaturation - Math.max(0, v - 1);
+      return QColor.hsva(color.hsvHue, Math.max(0, s), Math.min(1, v), color.a);
+    }
+  }, {
+    key: "lighter",
+    value: function lighter(baseColor) {
+      var factor = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 1.5;
+
+      var color = baseColor instanceof QColor ? baseColor : new QColor(baseColor);
+      var v = color.hsvValue * factor;
+      // Undocumented in Qt, but this matches the observed Qt behaviour
+      var s = color.hsvSaturation - Math.max(0, v - 1);
+      return QColor.hsva(color.hsvHue, Math.max(0, s), Math.min(1, v), color.a);
+    }
+  }, {
+    key: "equal",
+    value: function equal(lhs, rhs) {
+      var a = lhs instanceof QColor ? lhs : new QColor(lhs);
+      var b = rhs instanceof QColor ? rhs : new QColor(rhs);
+      return a.toString() === b.toString();
     }
   }]);
 
   return QColor;
 }();
 
-QColor.$colors = {};
-QColor.$colorsCount = 0;
-QColor.comparableColorsLimit = 10000;
+QColor.rgba = function (r, g, b) {
+  var a = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : 1;
+  return new QColor(r, g, b, a);
+};
+
+QColor.hsva = function (h, s, v) {
+  var a = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : 1;
+  return new (Function.prototype.bind.apply(QColor, [null].concat(_toConsumableArray(QColor.$hsv(h, s, v)), [a])))();
+};
+
+QColor.hsla = function (h, s, l) {
+  var a = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : 1;
+  return new (Function.prototype.bind.apply(QColor, [null].concat(_toConsumableArray(QColor.$hsl(h, s, l)), [a])))();
+};
+
+QColor.colormap = { // https://www.w3.org/TR/SVG/types.html#ColorKeywords
+  aliceblue: [240, 248, 255],
+  antiquewhite: [250, 235, 215],
+  aqua: [0, 255, 255],
+  aquamarine: [127, 255, 212],
+  azure: [240, 255, 255],
+  beige: [245, 245, 220],
+  bisque: [255, 228, 196],
+  black: [0, 0, 0],
+  blanchedalmond: [255, 235, 205],
+  blue: [0, 0, 255],
+  blueviolet: [138, 43, 226],
+  brown: [165, 42, 42],
+  burlywood: [222, 184, 135],
+  cadetblue: [95, 158, 160],
+  chartreuse: [127, 255, 0],
+  chocolate: [210, 105, 30],
+  coral: [255, 127, 80],
+  cornflowerblue: [100, 149, 237],
+  cornsilk: [255, 248, 220],
+  crimson: [220, 20, 60],
+  cyan: [0, 255, 255],
+  darkblue: [0, 0, 139],
+  darkcyan: [0, 139, 139],
+  darkgoldenrod: [184, 134, 11],
+  darkgray: [169, 169, 169],
+  darkgreen: [0, 100, 0],
+  darkgrey: [169, 169, 169],
+  darkkhaki: [189, 183, 107],
+  darkmagenta: [139, 0, 139],
+  darkolivegreen: [85, 107, 47],
+  darkorange: [255, 140, 0],
+  darkorchid: [153, 50, 204],
+  darkred: [139, 0, 0],
+  darksalmon: [233, 150, 122],
+  darkseagreen: [143, 188, 143],
+  darkslateblue: [72, 61, 139],
+  darkslategray: [47, 79, 79],
+  darkslategrey: [47, 79, 79],
+  darkturquoise: [0, 206, 209],
+  darkviolet: [148, 0, 211],
+  deeppink: [255, 20, 147],
+  deepskyblue: [0, 191, 255],
+  dimgray: [105, 105, 105],
+  dimgrey: [105, 105, 105],
+  dodgerblue: [30, 144, 255],
+  firebrick: [178, 34, 34],
+  floralwhite: [255, 250, 240],
+  forestgreen: [34, 139, 34],
+  fuchsia: [255, 0, 255],
+  gainsboro: [220, 220, 220],
+  ghostwhite: [248, 248, 255],
+  gold: [255, 215, 0],
+  goldenrod: [218, 165, 32],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  green: [0, 128, 0],
+  greenyellow: [173, 255, 47],
+  honeydew: [240, 255, 240],
+  hotpink: [255, 105, 180],
+  indianred: [205, 92, 92],
+  indigo: [75, 0, 130],
+  ivory: [255, 255, 240],
+  khaki: [240, 230, 140],
+  lavender: [230, 230, 250],
+  lavenderblush: [255, 240, 245],
+  lawngreen: [124, 252, 0],
+  lemonchiffon: [255, 250, 205],
+  lightblue: [173, 216, 230],
+  lightcoral: [240, 128, 128],
+  lightcyan: [224, 255, 255],
+  lightgoldenrodyellow: [250, 250, 210],
+  lightgray: [211, 211, 211],
+  lightgreen: [144, 238, 144],
+  lightgrey: [211, 211, 211],
+  lightpink: [255, 182, 193],
+  lightsalmon: [255, 160, 122],
+  lightseagreen: [32, 178, 170],
+  lightskyblue: [135, 206, 250],
+  lightslategray: [119, 136, 153],
+  lightslategrey: [119, 136, 153],
+  lightsteelblue: [176, 196, 222],
+  lightyellow: [255, 255, 224],
+  lime: [0, 255, 0],
+  limegreen: [50, 205, 50],
+  linen: [250, 240, 230],
+  magenta: [255, 0, 255],
+  maroon: [128, 0, 0],
+  mediumaquamarine: [102, 205, 170],
+  mediumblue: [0, 0, 205],
+  mediumorchid: [186, 85, 211],
+  mediumpurple: [147, 112, 219],
+  mediumseagreen: [60, 179, 113],
+  mediumslateblue: [123, 104, 238],
+  mediumspringgreen: [0, 250, 154],
+  mediumturquoise: [72, 209, 204],
+  mediumvioletred: [199, 21, 133],
+  midnightblue: [25, 25, 112],
+  mintcream: [245, 255, 250],
+  mistyrose: [255, 228, 225],
+  moccasin: [255, 228, 181],
+  navajowhite: [255, 222, 173],
+  navy: [0, 0, 128],
+  oldlace: [253, 245, 230],
+  olive: [128, 128, 0],
+  olivedrab: [107, 142, 35],
+  orange: [255, 165, 0],
+  orangered: [255, 69, 0],
+  orchid: [218, 112, 214],
+  palegoldenrod: [238, 232, 170],
+  palegreen: [152, 251, 152],
+  paleturquoise: [175, 238, 238],
+  palevioletred: [219, 112, 147],
+  papayawhip: [255, 239, 213],
+  peachpuff: [255, 218, 185],
+  peru: [205, 133, 63],
+  pink: [255, 192, 203],
+  plum: [221, 160, 221],
+  powderblue: [176, 224, 230],
+  purple: [128, 0, 128],
+  red: [255, 0, 0],
+  rosybrown: [188, 143, 143],
+  royalblue: [65, 105, 225],
+  saddlebrown: [139, 69, 19],
+  salmon: [250, 128, 114],
+  sandybrown: [244, 164, 96],
+  seagreen: [46, 139, 87],
+  seashell: [255, 245, 238],
+  sienna: [160, 82, 45],
+  silver: [192, 192, 192],
+  skyblue: [135, 206, 235],
+  slateblue: [106, 90, 205],
+  slategray: [112, 128, 144],
+  slategrey: [112, 128, 144],
+  snow: [255, 250, 250],
+  springgreen: [0, 255, 127],
+  steelblue: [70, 130, 180],
+  tan: [210, 180, 140],
+  teal: [0, 128, 128],
+  thistle: [216, 191, 216],
+  tomato: [255, 99, 71],
+  turquoise: [64, 224, 208],
+  violet: [238, 130, 238],
+  wheat: [245, 222, 179],
+  white: [255, 255, 255],
+  whitesmoke: [245, 245, 245],
+  yellow: [255, 255, 0],
+  yellowgreen: [154, 205, 50]
+};
+QColor.nonNullableType = true;
+QColor.requireConstructor = true;
+
 QmlWeb.QColor = QColor;
 
-var QSizeF = function (_QmlWeb$QObject) {
-  _inherits(QSizeF, _QmlWeb$QObject);
+var QFont = function (_QmlWeb$QObject) {
+  _inherits(QFont, _QmlWeb$QObject);
 
-  function QSizeF(width, height) {
-    _classCallCheck(this, QSizeF);
+  function QFont(parent) {
+    _classCallCheck(this, QFont);
 
-    var _this = _possibleConstructorReturn(this, (QSizeF.__proto__ || Object.getPrototypeOf(QSizeF)).call(this));
+    var _this = _possibleConstructorReturn(this, (QFont.__proto__ || Object.getPrototypeOf(QFont)).call(this, parent));
 
-    var createProperty = QmlWeb.createProperty;
-    createProperty("real", _this, "width", { initialValue: width });
-    createProperty("real", _this, "height", { initialValue: height });
+    _this.Font = QFont.Font;
+
+    var Font = _this.Font;
+
+    QmlWeb.createProperties(_this, {
+      bold: "bool",
+      capitalization: { type: "enum", initialValue: Font.MixedCase },
+      family: { type: "string", initialValue: "sans-serif" },
+      italic: "bool",
+      letterSpacing: "real",
+      pixelSize: { type: "int", initialValue: 13 },
+      pointSize: { type: "real", initialValue: 10 },
+      strikeout: "bool",
+      underline: "bool",
+      weight: { type: "enum", initialValue: Font.Normal },
+      wordSpacing: "real"
+    });
+
+    _this.$sizeLock = false;
+
+    _this.boldChanged.connect(_this, _this.$onBoldChanged);
+    _this.capitalizationChanged.connect(_this, _this.$onCapitalizationChanged);
+    _this.familyChanged.connect(_this, _this.$onFamilyChanged);
+    _this.italicChanged.connect(_this, _this.$onItalicChanged);
+    _this.letterSpacingChanged.connect(_this, _this.$onLetterSpacingChanged);
+    _this.pixelSizeChanged.connect(_this, _this.$onPixelSizeChanged);
+    _this.pointSizeChanged.connect(_this, _this.$onPointSizeChanged);
+    _this.strikeoutChanged.connect(_this, _this.$onStrikeoutChanged);
+    _this.underlineChanged.connect(_this, _this.$onUnderlineChanged);
+    _this.weightChanged.connect(_this, _this.$onWidthChanged);
+    _this.wordSpacingChanged.connect(_this, _this.$onWordSpacingChanged);
     return _this;
   }
+
+  _createClass(QFont, [{
+    key: "$style",
+    value: function $style() {
+      return this.$parent.dom.firstChild.style;
+    }
+  }, {
+    key: "$onBoldChanged",
+    value: function $onBoldChanged(newVal) {
+      var Font = this.Font;
+      this.weight = newVal ? Font.Bold : Font.Normal;
+    }
+  }, {
+    key: "$onCapitalizationChanged",
+    value: function $onCapitalizationChanged(newVal) {
+      var style = this.$style();
+      style.fontVariant = newVal === this.Font.SmallCaps ? "small-caps" : "none";
+      style.textTransform = this.$capitalizationToTextTransform(newVal);
+    }
+  }, {
+    key: "$onFamilyChanged",
+    value: function $onFamilyChanged(newVal) {
+      var style = this.$style();
+      style.fontFamily = newVal;
+    }
+  }, {
+    key: "$onItalicChanged",
+    value: function $onItalicChanged(newVal) {
+      var style = this.$style();
+      style.fontStyle = newVal ? "italic" : "normal";
+    }
+  }, {
+    key: "$onLetterSpacingChanged",
+    value: function $onLetterSpacingChanged(newVal) {
+      var style = this.$style();
+      style.letterSpacing = newVal !== undefined ? newVal + "px" : "";
+    }
+  }, {
+    key: "$onPixelSizeChanged",
+    value: function $onPixelSizeChanged(newVal) {
+      if (!this.$sizeLock) {
+        this.pointSize = newVal * 0.75;
+      }
+      var val = newVal + "px";
+      this.$parent.dom.style.fontSize = val;
+      this.$style().fontSize = val;
+    }
+  }, {
+    key: "$onPointSizeChanged",
+    value: function $onPointSizeChanged(newVal) {
+      this.$sizeLock = true;
+      this.pixelSize = Math.round(newVal / 0.75);
+      this.$sizeLock = false;
+    }
+  }, {
+    key: "$onStrikeoutChanged",
+    value: function $onStrikeoutChanged(newVal) {
+      var style = this.$style();
+      style.textDecoration = newVal ? "line-through" : this.$parent.font.underline ? "underline" : "none";
+    }
+  }, {
+    key: "$onUnderlineChanged",
+    value: function $onUnderlineChanged(newVal) {
+      var style = this.$style();
+      style.textDecoration = this.$parent.font.strikeout ? "line-through" : newVal ? "underline" : "none";
+    }
+  }, {
+    key: "$onWidthChanged",
+    value: function $onWidthChanged(newVal) {
+      var style = this.$style();
+      style.fontWeight = this.$weightToCss(newVal);
+    }
+  }, {
+    key: "$onWordSpacingChanged",
+    value: function $onWordSpacingChanged(newVal) {
+      var style = this.$style();
+      style.wordSpacing = newVal !== undefined ? newVal + "px" : "";
+    }
+  }, {
+    key: "$weightToCss",
+    value: function $weightToCss(weight) {
+      var Font = this.Font;
+      switch (weight) {
+        case Font.Thin:
+          return "100";
+        case Font.ExtraLight:
+          return "200";
+        case Font.Light:
+          return "300";
+        case Font.Normal:
+          return "400";
+        case Font.Medium:
+          return "500";
+        case Font.DemiBold:
+          return "600";
+        case Font.Bold:
+          return "700";
+        case Font.ExtraBold:
+          return "800";
+        case Font.Black:
+          return "900";
+      }
+      return "normal";
+    }
+  }, {
+    key: "$capitalizationToTextTransform",
+    value: function $capitalizationToTextTransform(capitalization) {
+      var Font = this.Font;
+      switch (capitalization) {
+        case Font.AllUppercase:
+          return "uppercase";
+        case Font.AllLowercase:
+          return "lowercase";
+        case Font.Capitalize:
+          return "capitalize";
+      }
+      return "none";
+    }
+  }]);
+
+  return QFont;
+}(QmlWeb.QObject);
+
+QFont.Font = {
+  // Capitalization
+  MixedCase: 0,
+  AllUppercase: 1,
+  AllLowercase: 2,
+  SmallCaps: 3,
+  Capitalize: 4,
+  // Weight
+  Thin: 0,
+  ExtraLight: 12,
+  Light: 25,
+  Normal: 50,
+  Medium: 57,
+  DemiBold: 63,
+  Bold: 75,
+  ExtraBold: 81,
+  Black: 87
+};
+QFont.requireParent = true;
+
+
+QmlWeb.QFont = QFont;
+global.Font = QFont.Font; // HACK
+
+var QKeySequence = function () {
+  function QKeySequence(arg) {
+    _classCallCheck(this, QKeySequence);
+
+    if (typeof arg === "string") {
+      this.$fromString(arg);
+    }
+  }
+
+  _createClass(QKeySequence, [{
+    key: "$fromString",
+    value: function $fromString(arg) {
+      var Qt = QmlWeb.Qt;
+      var sequences = arg.split(",");
+      this.$sequences = [];
+      for (var i = 0; i < sequences.length; ++i) {
+        var keys = sequences[i].split("+");
+        var shortcut = {
+          key: null,
+          text: sequences[i],
+          modifiers: 0
+        };
+        for (var ii = 0; ii < keys.length; ++ii) {
+          switch (keys[ii]) {
+            case "Ctrl":
+              shortcut.modifiers += Qt.ControlModifier;
+              break;
+            case "Alt":
+              shortcut.modifiers += Qt.AltModifier;
+              break;
+            case "Meta":
+              shortcut.modifiers += Qt.MetaModifier;
+              break;
+            case "Shift":
+              shortcut.modifiers += Qt.ShiftModifier;
+              break;
+            default:
+              shortcut.key = Qt["Key_" + keys[ii]];
+              break;
+          }
+        }
+        if (shortcut.key) {
+          this.$sequences.push(shortcut);
+        }
+      }
+    }
+  }, {
+    key: "$match",
+    value: function $match(event) {
+      var _iteratorNormalCompletion = true;
+      var _didIteratorError = false;
+      var _iteratorError = undefined;
+
+      try {
+        for (var _iterator = this.$sequences[Symbol.iterator](), _step; !(_iteratorNormalCompletion = (_step = _iterator.next()).done); _iteratorNormalCompletion = true) {
+          var sequence = _step.value;
+
+          if (event.modifiers === sequence.modifiers && event.key === sequence.key) {
+            return true;
+          }
+        }
+      } catch (err) {
+        _didIteratorError = true;
+        _iteratorError = err;
+      } finally {
+        try {
+          if (!_iteratorNormalCompletion && _iterator.return) {
+            _iterator.return();
+          }
+        } finally {
+          if (_didIteratorError) {
+            throw _iteratorError;
+          }
+        }
+      }
+
+      return false;
+    }
+  }, {
+    key: "$text",
+    get: function get() {
+      if (this.$sequences && this.$sequences.length > 0) {
+        return this.$sequences[0].text;
+      }
+      return "";
+    }
+  }]);
+
+  return QKeySequence;
+}();
+
+QmlWeb.QKeySequence = QKeySequence;
+
+var QMatrix4x4 = function (_QmlWeb$QObject2) {
+  _inherits(QMatrix4x4, _QmlWeb$QObject2);
+
+  function QMatrix4x4() {
+    _classCallCheck(this, QMatrix4x4);
+
+    var _this2 = _possibleConstructorReturn(this, (QMatrix4x4.__proto__ || Object.getPrototypeOf(QMatrix4x4)).call(this));
+
+    for (var _len2 = arguments.length, args = Array(_len2), _key2 = 0; _key2 < _len2; _key2++) {
+      args[_key2] = arguments[_key2];
+    }
+
+    var data = args;
+    if (args.length === 0) {
+      data = [];
+      for (var row = 1; row <= 4; row++) {
+        for (var col = 1; col <= 4; col++) {
+          data.push(col === row ? 1 : 0);
+        }
+      }
+    } else if (args.length === 1 && args[0] instanceof QMatrix4x4) {
+      data = [];
+      for (var _row = 1; _row <= 4; _row++) {
+        for (var _col = 1; _col <= 4; _col++) {
+          var name = "m" + _row + _col;
+          data.push(args[0][name]);
+        }
+      }
+    } else if (args.length !== 16) {
+      throw new Error("Invalid arguments");
+    }
+    for (var _row2 = 1; _row2 <= 4; _row2++) {
+      for (var _col2 = 1; _col2 <= 4; _col2++) {
+        var _name = "m" + _row2 + _col2;
+        var value = data[4 * (_row2 - 1) + _col2 - 1];
+        QmlWeb.createProperty("real", _this2, _name, { initialValue: value });
+      }
+    }
+    return _this2;
+  }
+
+  _createClass(QMatrix4x4, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QMatrix4x4.prototype.__proto__ || Object.getPrototypeOf(QMatrix4x4.prototype), "$toString", this).call(this, this.m11, this.m12, this.m13, this.m14, this.m21, this.m22, this.m23, this.m24, this.m31, this.m32, this.m33, this.m34, this.m41, this.m42, this.m43, this.m44);
+    }
+  }, {
+    key: "times",
+    value: function times(a) {
+      if (a instanceof QmlWeb.QMatrix4x4) {
+        var t = this;
+        return new QmlWeb.QMatrix4x4(t.m11 * a.m11 + t.m12 * a.m21 + t.m13 * a.m31 + t.m14 * a.m41, t.m11 * a.m12 + t.m12 * a.m22 + t.m13 * a.m32 + t.m14 * a.m42, t.m11 * a.m13 + t.m12 * a.m23 + t.m13 * a.m33 + t.m14 * a.m43, t.m11 * a.m14 + t.m12 * a.m24 + t.m13 * a.m34 + t.m14 * a.m44, t.m21 * a.m11 + t.m22 * a.m21 + t.m23 * a.m31 + t.m24 * a.m41, t.m21 * a.m12 + t.m22 * a.m22 + t.m23 * a.m32 + t.m24 * a.m42, t.m21 * a.m13 + t.m22 * a.m23 + t.m23 * a.m33 + t.m24 * a.m43, t.m21 * a.m14 + t.m22 * a.m24 + t.m23 * a.m34 + t.m24 * a.m44, t.m31 * a.m11 + t.m32 * a.m21 + t.m33 * a.m31 + t.m34 * a.m41, t.m31 * a.m12 + t.m32 * a.m22 + t.m33 * a.m32 + t.m34 * a.m42, t.m31 * a.m13 + t.m32 * a.m23 + t.m33 * a.m33 + t.m34 * a.m43, t.m31 * a.m14 + t.m32 * a.m24 + t.m33 * a.m34 + t.m34 * a.m44, t.m41 * a.m11 + t.m42 * a.m21 + t.m43 * a.m31 + t.m44 * a.m41, t.m41 * a.m12 + t.m42 * a.m22 + t.m43 * a.m32 + t.m44 * a.m42, t.m41 * a.m13 + t.m42 * a.m23 + t.m43 * a.m33 + t.m44 * a.m43, t.m41 * a.m14 + t.m42 * a.m24 + t.m43 * a.m34 + t.m44 * a.m44);
+      }
+      if (a instanceof QmlWeb.QVector4D) {
+        var _t = this;
+        return new QmlWeb.QVector4D(_t.m11 * a.x + _t.m12 * a.y + _t.m13 * a.z + _t.m14 * a.w, _t.m21 * a.x + _t.m22 * a.y + _t.m23 * a.z + _t.m24 * a.w, _t.m31 * a.x + _t.m32 * a.y + _t.m33 * a.z + _t.m34 * a.w, _t.m41 * a.x + _t.m42 * a.y + _t.m43 * a.z + _t.m44 * a.w);
+      }
+      if (a instanceof QmlWeb.QVector3D) {
+        var v = this.times(new QmlWeb.QVector4D(a.x, a.y, a.z, 1));
+        return new QmlWeb.QVector3D(v.x / v.w, v.y / v.w, v.z / v.w);
+      }
+      return new QMatrix4x4(this.m11 * a, this.m12 * a, this.m13 * a, this.m14 * a, this.m21 * a, this.m22 * a, this.m23 * a, this.m24 * a, this.m31 * a, this.m32 * a, this.m33 * a, this.m34 * a, this.m41 * a, this.m42 * a, this.m43 * a, this.m44 * a);
+    }
+  }, {
+    key: "plus",
+    value: function plus(other) {
+      var a = other instanceof QMatrix4x4 ? other : new QMatrix4x4();
+      return new QMatrix4x4(this.m11 + a.m11, this.m12 + a.m12, this.m13 + a.m13, this.m14 + a.m14, this.m21 + a.m21, this.m22 + a.m22, this.m23 + a.m23, this.m24 + a.m24, this.m31 + a.m31, this.m32 + a.m32, this.m33 + a.m33, this.m34 + a.m34, this.m41 + a.m41, this.m42 + a.m42, this.m43 + a.m43, this.m44 + a.m44);
+    }
+  }, {
+    key: "minus",
+    value: function minus(other) {
+      var a = other instanceof QMatrix4x4 ? other : new QMatrix4x4();
+      return new QMatrix4x4(this.m11 - a.m11, this.m12 - a.m12, this.m13 - a.m13, this.m14 - a.m14, this.m21 - a.m21, this.m22 - a.m22, this.m23 - a.m23, this.m24 - a.m24, this.m31 - a.m31, this.m32 - a.m32, this.m33 - a.m33, this.m34 - a.m34, this.m41 - a.m41, this.m42 - a.m42, this.m43 - a.m43, this.m44 - a.m44);
+    }
+  }, {
+    key: "row",
+    value: function row(i) {
+      var _this3 = this;
+
+      var row = i + 1;
+      var arr = [1, 2, 3, 4].map(function (col) {
+        return _this3["m" + row + col];
+      });
+      return new (Function.prototype.bind.apply(QmlWeb.QVector4D, [null].concat(_toConsumableArray(arr))))();
+    }
+  }, {
+    key: "column",
+    value: function column(i) {
+      var _this4 = this;
+
+      var col = i + 1;
+      var arr = [1, 2, 3, 4].map(function (row) {
+        return _this4["m" + row + col];
+      });
+      return new (Function.prototype.bind.apply(QmlWeb.QVector4D, [null].concat(_toConsumableArray(arr))))();
+    }
+  }, {
+    key: "determinant",
+    value: function determinant() {
+      // Laplace expansion
+      var t = this;
+      var s0 = t.m11 * t.m22 - t.m12 * t.m21;
+      var c5 = t.m33 * t.m44 - t.m34 * t.m43;
+      var s1 = t.m11 * t.m23 - t.m13 * t.m21;
+      var c4 = t.m32 * t.m44 - t.m34 * t.m42;
+      var s2 = t.m11 * t.m24 - t.m14 * t.m21;
+      var c3 = t.m32 * t.m43 - t.m33 * t.m42;
+      var s3 = t.m12 * t.m23 - t.m13 * t.m22;
+      var c2 = t.m31 * t.m44 - t.m34 * t.m41;
+      var s4 = t.m12 * t.m24 - t.m14 * t.m22;
+      var c1 = t.m31 * t.m43 - t.m33 * t.m41;
+      var s5 = t.m13 * t.m24 - t.m14 * t.m23;
+      var c0 = t.m31 * t.m42 - t.m32 * t.m41;
+      return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
+    }
+  }, {
+    key: "inverted",
+    value: function inverted() {
+      // Laplace expansion
+      var t = this;
+      var s0 = t.m11 * t.m22 - t.m12 * t.m21;
+      var c5 = t.m33 * t.m44 - t.m34 * t.m43;
+      var s1 = t.m11 * t.m23 - t.m13 * t.m21;
+      var c4 = t.m32 * t.m44 - t.m34 * t.m42;
+      var s2 = t.m11 * t.m24 - t.m14 * t.m21;
+      var c3 = t.m32 * t.m43 - t.m33 * t.m42;
+      var s3 = t.m12 * t.m23 - t.m13 * t.m22;
+      var c2 = t.m31 * t.m44 - t.m34 * t.m41;
+      var s4 = t.m12 * t.m24 - t.m14 * t.m22;
+      var c1 = t.m31 * t.m43 - t.m33 * t.m41;
+      var s5 = t.m13 * t.m24 - t.m14 * t.m23;
+      var c0 = t.m31 * t.m42 - t.m32 * t.m41;
+      var det = s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
+      var adj = [+t.m22 * c5 - t.m23 * c4 + t.m24 * c3, -t.m12 * c5 + t.m13 * c4 - t.m14 * c3, +t.m42 * s5 - t.m43 * s4 + t.m44 * s3, -t.m32 * s5 + t.m33 * s4 - t.m34 * s3, -t.m21 * c5 + t.m23 * c2 - t.m24 * c1, +t.m11 * c5 - t.m13 * c2 + t.m14 * c1, -t.m41 * s5 + t.m43 * s2 - t.m44 * s1, +t.m31 * s5 - t.m33 * s2 + t.m34 * s1, +t.m21 * c4 - t.m22 * c2 + t.m24 * c0, -t.m11 * c4 + t.m12 * c2 - t.m14 * c0, +t.m41 * s4 - t.m42 * s2 + t.m44 * s0, -t.m31 * s4 + t.m32 * s2 - t.m34 * s0, -t.m21 * c3 + t.m22 * c1 - t.m23 * c0, +t.m11 * c3 - t.m12 * c1 + t.m13 * c0, -t.m41 * s3 + t.m42 * s1 - t.m43 * s0, +t.m31 * s3 - t.m32 * s1 + t.m33 * s0];
+      return new (Function.prototype.bind.apply(QMatrix4x4, [null].concat(_toConsumableArray(adj.map(function (x) {
+        return x / det;
+      })))))();
+    }
+  }, {
+    key: "transposed",
+    value: function transposed() {
+      return new QMatrix4x4(this.m11, this.m21, this.m31, this.m41, this.m12, this.m22, this.m32, this.m42, this.m13, this.m23, this.m33, this.m43, this.m14, this.m24, this.m34, this.m44);
+    }
+  }, {
+    key: "fuzzyEquals",
+    value: function fuzzyEquals(a) {
+      var epsilon = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 0.00001;
+
+      for (var row = 1; row <= 4; row++) {
+        for (var col = 1; col <= 4; col++) {
+          var name = "m" + row + col;
+          if (Math.abs(this[name] - a[name]) > epsilon) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+  }]);
+
+  return QMatrix4x4;
+}(QmlWeb.QObject);
+
+QMatrix4x4.nonNullableType = true;
+QMatrix4x4.requireConstructor = true;
+
+
+QmlWeb.QMatrix4x4 = QMatrix4x4;
+
+var QMLAnchors = function (_QmlWeb$QObject3) {
+  _inherits(QMLAnchors, _QmlWeb$QObject3);
+
+  function QMLAnchors(parent) {
+    _classCallCheck(this, QMLAnchors);
+
+    var _this5 = _possibleConstructorReturn(this, (QMLAnchors.__proto__ || Object.getPrototypeOf(QMLAnchors)).call(this, parent));
+
+    QmlWeb.createProperties(_this5, {
+      left: "var",
+      right: "var",
+      top: "var",
+      bottom: "var",
+      horizontalCenter: "var",
+      verticalCenter: "var",
+      fill: "Item",
+      centerIn: "Item",
+      margins: "real",
+      leftMargin: "real",
+      rightMargin: "real",
+      topMargin: "real",
+      bottomMargin: "real"
+    });
+    _this5.leftChanged.connect(parent, parent.$updateHGeometry);
+    _this5.rightChanged.connect(parent, parent.$updateHGeometry);
+    _this5.topChanged.connect(parent, parent.$updateVGeometry);
+    _this5.bottomChanged.connect(parent, parent.$updateVGeometry);
+    _this5.horizontalCenterChanged.connect(parent, parent.$updateHGeometry);
+    _this5.verticalCenterChanged.connect(parent, parent.$updateVGeometry);
+    _this5.fillChanged.connect(parent, parent.$updateHGeometry);
+    _this5.fillChanged.connect(parent, parent.$updateVGeometry);
+    _this5.centerInChanged.connect(parent, parent.$updateHGeometry);
+    _this5.centerInChanged.connect(parent, parent.$updateVGeometry);
+    _this5.leftMarginChanged.connect(parent, parent.$updateHGeometry);
+    _this5.rightMarginChanged.connect(parent, parent.$updateHGeometry);
+    _this5.topMarginChanged.connect(parent, parent.$updateVGeometry);
+    _this5.bottomMarginChanged.connect(parent, parent.$updateVGeometry);
+    _this5.marginsChanged.connect(parent, parent.$updateHGeometry);
+    _this5.marginsChanged.connect(parent, parent.$updateVGeometry);
+    return _this5;
+  }
+
+  return QMLAnchors;
+}(QmlWeb.QObject);
+
+QmlWeb.QMLAnchors = QMLAnchors;
+
+var QPointF = function (_QmlWeb$QObject4) {
+  _inherits(QPointF, _QmlWeb$QObject4);
+
+  function QPointF() {
+    _classCallCheck(this, QPointF);
+
+    var _this6 = _possibleConstructorReturn(this, (QPointF.__proto__ || Object.getPrototypeOf(QPointF)).call(this));
+
+    for (var _len3 = arguments.length, args = Array(_len3), _key3 = 0; _key3 < _len3; _key3++) {
+      args[_key3] = arguments[_key3];
+    }
+
+    var data = args;
+    if (args.length === 0) {
+      data = [0, 0];
+    } else if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 2) throw new Error("point expected");
+    } else if (args.length === 1 && args[0] instanceof QPointF) {
+      data = [args[0].x, args[0].y];
+    } else if (args.length !== 2) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this6, {
+      x: { type: "real", initialValue: data[0] },
+      y: { type: "real", initialValue: data[1] }
+    });
+    return _this6;
+  }
+
+  _createClass(QPointF, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QPointF.prototype.__proto__ || Object.getPrototypeOf(QPointF.prototype), "$toString", this).call(this, this.x, this.y);
+    }
+  }]);
+
+  return QPointF;
+}(QmlWeb.QObject);
+
+QPointF.nonNullableType = true;
+QPointF.requireConstructor = true;
+
+
+QmlWeb.QPointF = QPointF;
+
+var QQuaternion = function (_QmlWeb$QObject5) {
+  _inherits(QQuaternion, _QmlWeb$QObject5);
+
+  function QQuaternion() {
+    _classCallCheck(this, QQuaternion);
+
+    var _this7 = _possibleConstructorReturn(this, (QQuaternion.__proto__ || Object.getPrototypeOf(QQuaternion)).call(this));
+
+    for (var _len4 = arguments.length, args = Array(_len4), _key4 = 0; _key4 < _len4; _key4++) {
+      args[_key4] = arguments[_key4];
+    }
+
+    var data = args;
+    if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 4) data = [];
+    } else if (args.length === 1 && args[0] instanceof QQuaternion) {
+      data = [args[0].scalar, args[0].x, args[0].y, args[0].z];
+    }
+    if (data.length === 0) {
+      data = [1, 0, 0, 0];
+    } else if (data.length !== 4) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this7, {
+      scalar: { type: "real", initialValue: data[0] },
+      x: { type: "real", initialValue: data[1] },
+      y: { type: "real", initialValue: data[2] },
+      z: { type: "real", initialValue: data[3] }
+    });
+    return _this7;
+  }
+
+  _createClass(QQuaternion, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QQuaternion.prototype.__proto__ || Object.getPrototypeOf(QQuaternion.prototype), "$toString", this).call(this, this.scalar, this.x, this.y, this.z);
+    }
+  }]);
+
+  return QQuaternion;
+}(QmlWeb.QObject);
+
+QQuaternion.nonNullableType = true;
+QQuaternion.requireConstructor = true;
+
+
+QmlWeb.QQuaternion = QQuaternion;
+
+var QRectF = function (_QmlWeb$QObject6) {
+  _inherits(QRectF, _QmlWeb$QObject6);
+
+  function QRectF() {
+    _classCallCheck(this, QRectF);
+
+    var _this8 = _possibleConstructorReturn(this, (QRectF.__proto__ || Object.getPrototypeOf(QRectF)).call(this));
+
+    for (var _len5 = arguments.length, args = Array(_len5), _key5 = 0; _key5 < _len5; _key5++) {
+      args[_key5] = arguments[_key5];
+    }
+
+    var data = args;
+    if (args.length === 0) {
+      data = [0, 0, 0, 0];
+    } else if (args.length === 1 && typeof args[0] === "string") {
+      var mask = /^\s*[-\d.]+\s*,\s*[-\d.]+\s*,\s*[-\d.]+\s*x\s*[-\d.]+\s*$/;
+      if (!args[0].match(mask)) throw new Error("rect expected");
+      data = args[0].replace("x", ",").split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+    } else if (args.length === 1 && args[0] instanceof QRectF) {
+      data = [args[0].x, args[0].y, args[0].z, args[0].width];
+    } else if (args.length !== 4) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this8, {
+      x: { type: "real", initialValue: data[0] },
+      y: { type: "real", initialValue: data[1] },
+      width: { type: "real", initialValue: data[2] },
+      height: { type: "real", initialValue: data[3] }
+    });
+    return _this8;
+  }
+
+  _createClass(QRectF, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QRectF.prototype.__proto__ || Object.getPrototypeOf(QRectF.prototype), "$toString", this).call(this, this.x, this.y, this.width, this.height);
+    }
+  }]);
+
+  return QRectF;
+}(QmlWeb.QObject);
+
+QRectF.nonNullableType = true;
+QRectF.requireConstructor = true;
+
+
+QmlWeb.QRectF = QRectF;
+
+var QSizeF = function (_QmlWeb$QObject7) {
+  _inherits(QSizeF, _QmlWeb$QObject7);
+
+  function QSizeF() {
+    _classCallCheck(this, QSizeF);
+
+    var _this9 = _possibleConstructorReturn(this, (QSizeF.__proto__ || Object.getPrototypeOf(QSizeF)).call(this));
+
+    for (var _len6 = arguments.length, args = Array(_len6), _key6 = 0; _key6 < _len6; _key6++) {
+      args[_key6] = arguments[_key6];
+    }
+
+    var data = args;
+    if (args.length === 0) {
+      data = [-1, -1];
+    } else if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split("x").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 2) throw new Error("size expected");
+    } else if (args.length === 1 && args[0] instanceof QSizeF) {
+      data = [args[0].width, args[0].height];
+    } else if (args.length !== 2) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this9, {
+      width: { type: "real", initialValue: data[0] },
+      height: { type: "real", initialValue: data[1] }
+    });
+    return _this9;
+  }
+
+  _createClass(QSizeF, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QSizeF.prototype.__proto__ || Object.getPrototypeOf(QSizeF.prototype), "$toString", this).call(this, this.width, this.height);
+    }
+  }]);
 
   return QSizeF;
 }(QmlWeb.QObject);
 
+QSizeF.nonNullableType = true;
+QSizeF.requireConstructor = true;
+
+
 QmlWeb.QSizeF = QSizeF;
+
+var QVector2D = function (_QmlWeb$QObject8) {
+  _inherits(QVector2D, _QmlWeb$QObject8);
+
+  function QVector2D() {
+    _classCallCheck(this, QVector2D);
+
+    var _this10 = _possibleConstructorReturn(this, (QVector2D.__proto__ || Object.getPrototypeOf(QVector2D)).call(this));
+
+    for (var _len7 = arguments.length, args = Array(_len7), _key7 = 0; _key7 < _len7; _key7++) {
+      args[_key7] = arguments[_key7];
+    }
+
+    var data = args;
+    if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 2) data = [];
+    } else if (args.length === 1 && args[0] instanceof QVector2D) {
+      data = [args[0].x, args[0].y];
+    }
+    if (data.length === 0) {
+      data = [0, 0];
+    } else if (data.length !== 2) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this10, {
+      x: { type: "real", initialValue: data[0] },
+      y: { type: "real", initialValue: data[1] }
+    });
+    return _this10;
+  }
+
+  _createClass(QVector2D, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QVector2D.prototype.__proto__ || Object.getPrototypeOf(QVector2D.prototype), "$toString", this).call(this, this.x, this.y);
+    }
+  }, {
+    key: "dotProduct",
+    value: function dotProduct(a) {
+      if (a instanceof QVector2D) {
+        return a.x * this.x + a.y * this.y;
+      }
+      return 0;
+    }
+  }, {
+    key: "times",
+    value: function times(a) {
+      if (a instanceof QVector2D) {
+        return new QVector2D(this.x * a.x, this.y * a.y);
+      }
+      return new QVector2D(this.x * a, this.y * a);
+    }
+  }, {
+    key: "plus",
+    value: function plus(a) {
+      if (a instanceof QVector2D) {
+        return new QVector2D(this.x + a.x, this.y + a.y);
+      }
+      return new QVector2D(this.x, this.y);
+    }
+  }, {
+    key: "minus",
+    value: function minus(a) {
+      if (a instanceof QVector2D) {
+        return new QVector2D(this.x - a.x, this.y - a.y);
+      }
+      return new QVector2D(this.x, this.y);
+    }
+  }, {
+    key: "normalized",
+    value: function normalized() {
+      var length = this.length();
+      return this.times(1 / (length === 0 ? 1 : length));
+    }
+  }, {
+    key: "length",
+    value: function length() {
+      return Math.sqrt(this.dotProduct(this));
+    }
+  }, {
+    key: "toVector3d",
+    value: function toVector3d() {
+      return new QmlWeb.QVector3D(this.x, this.y, 0);
+    }
+  }, {
+    key: "toVector4d",
+    value: function toVector4d() {
+      return new QmlWeb.QVector4D(this.x, this.y, 0, 0);
+    }
+  }, {
+    key: "fuzzyEquals",
+    value: function fuzzyEquals(a) {
+      var epsilon = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 0.00001;
+
+      return [this.x - a.x, this.y - a.y].every(function (delta) {
+        return Math.abs(delta) <= epsilon;
+      });
+    }
+  }]);
+
+  return QVector2D;
+}(QmlWeb.QObject);
+
+QVector2D.nonNullableType = true;
+QVector2D.requireConstructor = true;
+
+
+QmlWeb.QVector2D = QVector2D;
+
+var QVector3D = function (_QmlWeb$QObject9) {
+  _inherits(QVector3D, _QmlWeb$QObject9);
+
+  function QVector3D() {
+    _classCallCheck(this, QVector3D);
+
+    var _this11 = _possibleConstructorReturn(this, (QVector3D.__proto__ || Object.getPrototypeOf(QVector3D)).call(this));
+
+    for (var _len8 = arguments.length, args = Array(_len8), _key8 = 0; _key8 < _len8; _key8++) {
+      args[_key8] = arguments[_key8];
+    }
+
+    var data = args;
+    if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 3) data = [];
+    } else if (args.length === 1 && args[0] instanceof QVector3D) {
+      data = [args[0].x, args[0].y, args[0].z];
+    }
+    if (data.length === 0) {
+      data = [0, 0, 0];
+    } else if (data.length !== 3) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this11, {
+      x: { type: "real", initialValue: data[0] },
+      y: { type: "real", initialValue: data[1] },
+      z: { type: "real", initialValue: data[2] }
+    });
+    return _this11;
+  }
+
+  _createClass(QVector3D, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QVector3D.prototype.__proto__ || Object.getPrototypeOf(QVector3D.prototype), "$toString", this).call(this, this.x, this.y, this.z);
+    }
+  }, {
+    key: "crossProduct",
+    value: function crossProduct(a) {
+      if (a instanceof QVector3D) {
+        return new QVector3D(this.y * a.z - this.z * a.y, this.z * a.x - this.x * a.z, this.x * a.y - this.y * a.x);
+      }
+      return new QVector3D();
+    }
+  }, {
+    key: "dotProduct",
+    value: function dotProduct(a) {
+      if (a instanceof QVector3D) {
+        return a.x * this.x + a.y * this.y + a.z * this.z;
+      }
+      return 0;
+    }
+  }, {
+    key: "times",
+    value: function times(a) {
+      if (a instanceof QmlWeb.QMatrix4x4) {
+        var v = new QmlWeb.QVector4D(this.x, this.y, this.z, 1).times(a);
+        return new QVector3D(v.x / v.w, v.y / v.w, v.z / v.w);
+      }
+      if (a instanceof QVector3D) {
+        return new QVector3D(this.x * a.x, this.y * a.y, this.z * a.z);
+      }
+      return new QVector3D(this.x * a, this.y * a, this.z * a);
+    }
+  }, {
+    key: "plus",
+    value: function plus(a) {
+      if (a instanceof QVector3D) {
+        return new QVector3D(this.x + a.x, this.y + a.y, this.z + a.z);
+      }
+      return new QVector3D(this.x, this.y, this.z);
+    }
+  }, {
+    key: "minus",
+    value: function minus(a) {
+      if (a instanceof QVector3D) {
+        return new QVector3D(this.x - a.x, this.y - a.y, this.z - a.z);
+      }
+      return new QVector3D(this.x, this.y, this.z);
+    }
+  }, {
+    key: "normalized",
+    value: function normalized() {
+      var length = this.length();
+      return this.times(1 / (length === 0 ? 1 : length));
+    }
+  }, {
+    key: "length",
+    value: function length() {
+      return Math.sqrt(this.dotProduct(this));
+    }
+  }, {
+    key: "toVector2d",
+    value: function toVector2d() {
+      return new QmlWeb.QVector2D(this.x, this.y);
+    }
+  }, {
+    key: "toVector4d",
+    value: function toVector4d() {
+      return new QmlWeb.QVector4D(this.x, this.y, this.z, 0);
+    }
+  }, {
+    key: "fuzzyEquals",
+    value: function fuzzyEquals(a) {
+      var epsilon = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 0.00001;
+
+      return [this.x - a.x, this.y - a.y, this.z - a.z].every(function (delta) {
+        return Math.abs(delta) <= epsilon;
+      });
+    }
+  }]);
+
+  return QVector3D;
+}(QmlWeb.QObject);
+
+QVector3D.nonNullableType = true;
+QVector3D.requireConstructor = true;
+
+
+QmlWeb.QVector3D = QVector3D;
+
+var QVector4D = function (_QmlWeb$QObject10) {
+  _inherits(QVector4D, _QmlWeb$QObject10);
+
+  function QVector4D() {
+    _classCallCheck(this, QVector4D);
+
+    var _this12 = _possibleConstructorReturn(this, (QVector4D.__proto__ || Object.getPrototypeOf(QVector4D)).call(this));
+
+    for (var _len9 = arguments.length, args = Array(_len9), _key9 = 0; _key9 < _len9; _key9++) {
+      args[_key9] = arguments[_key9];
+    }
+
+    var data = args;
+    if (args.length === 1 && typeof args[0] === "string") {
+      data = args[0].split(",").map(function (x) {
+        return parseFloat(x.trim());
+      });
+      if (data.length !== 4) data = [];
+    } else if (args.length === 1 && args[0] instanceof QVector4D) {
+      data = [args[0].x, args[0].y, args[0].z, args[0].w];
+    }
+    if (data.length === 0) {
+      data = [0, 0, 0, 0];
+    } else if (data.length !== 4) {
+      throw new Error("Invalid arguments");
+    }
+    QmlWeb.createProperties(_this12, {
+      x: { type: "real", initialValue: data[0] },
+      y: { type: "real", initialValue: data[1] },
+      z: { type: "real", initialValue: data[2] },
+      w: { type: "real", initialValue: data[3] }
+    });
+    return _this12;
+  }
+
+  _createClass(QVector4D, [{
+    key: "toString",
+    value: function toString() {
+      return _get(QVector4D.prototype.__proto__ || Object.getPrototypeOf(QVector4D.prototype), "$toString", this).call(this, this.x, this.y, this.z, this.w);
+    }
+  }, {
+    key: "dotProduct",
+    value: function dotProduct(a) {
+      if (a instanceof QVector4D) {
+        return a.x * this.x + a.y * this.y + a.z * this.z + a.w * this.w;
+      }
+      return 0;
+    }
+  }, {
+    key: "times",
+    value: function times(a) {
+      if (a instanceof QmlWeb.QMatrix4x4) {
+        var t = this;
+        return new QVector4D(t.x * a.m11 + t.y * a.m21 + t.z * a.m31 + t.w * a.m41, t.x * a.m12 + t.y * a.m22 + t.z * a.m32 + t.w * a.m42, t.x * a.m13 + t.y * a.m23 + t.z * a.m33 + t.w * a.m43, t.x * a.m14 + t.y * a.m24 + t.z * a.m34 + t.w * a.m44);
+      }
+      if (a instanceof QVector4D) {
+        var _t2 = this;
+        return new QVector4D(_t2.x * a.x, _t2.y * a.y, _t2.z * a.z, _t2.w * a.w);
+      }
+      return new QVector4D(this.x * a, this.y * a, this.z * a, this.w * a);
+    }
+  }, {
+    key: "plus",
+    value: function plus(a) {
+      if (a instanceof QVector4D) {
+        var t = this;
+        return new QVector4D(t.x + a.x, t.y + a.y, t.z + a.z, t.w + a.w);
+      }
+      return new QVector4D(this.x, this.y, this.z, this.w);
+    }
+  }, {
+    key: "minus",
+    value: function minus(a) {
+      if (a instanceof QVector4D) {
+        var t = this;
+        return new QVector4D(t.x - a.x, t.y - a.y, t.z - a.z, t.w - a.w);
+      }
+      return new QVector4D(this.x, this.y, this.z, this.w);
+    }
+  }, {
+    key: "normalized",
+    value: function normalized() {
+      var length = this.length();
+      return this.times(1 / (length === 0 ? 1 : length));
+    }
+  }, {
+    key: "length",
+    value: function length() {
+      return Math.sqrt(this.dotProduct(this));
+    }
+  }, {
+    key: "toVector2d",
+    value: function toVector2d() {
+      return new QmlWeb.QVector2D(this.x, this.y);
+    }
+  }, {
+    key: "toVector3d",
+    value: function toVector3d() {
+      return new QmlWeb.QVector3D(this.x, this.y, this.z);
+    }
+  }, {
+    key: "fuzzyEquals",
+    value: function fuzzyEquals(a) {
+      var epsilon = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 0.00001;
+
+      return [this.x - a.x, this.y - a.y, this.z - a.z, this.w - a.w].every(function (delta) {
+        return Math.abs(delta) <= epsilon;
+      });
+    }
+  }]);
+
+  return QVector4D;
+}(QmlWeb.QObject);
+
+QVector4D.nonNullableType = true;
+QVector4D.requireConstructor = true;
+
+
+QmlWeb.QVector4D = QVector4D;
 
 var Signal = function () {
   function Signal() {
-    var _this2 = this;
+    var _this13 = this;
 
     var params = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : [];
     var options = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {};
@@ -201,11 +1653,13 @@ var Signal = function () {
     _classCallCheck(this, Signal);
 
     this.connectedSlots = [];
+    this.signal = null;
+
     this.obj = options.obj;
     this.options = options;
 
     this.signal = function () {
-      return _this2.execute.apply(_this2, arguments);
+      return _this13.execute.apply(_this13, arguments);
     };
     this.signal.parameters = params;
     this.signal.connect = this.connect.bind(this);
@@ -223,8 +1677,8 @@ var Signal = function () {
     value: function execute() {
       QmlWeb.QMLProperty.pushEvalStack();
 
-      for (var _len = arguments.length, args = Array(_len), _key = 0; _key < _len; _key++) {
-        args[_key] = arguments[_key];
+      for (var _len10 = arguments.length, args = Array(_len10), _key10 = 0; _key10 < _len10; _key10++) {
+        args[_key10] = arguments[_key10];
       }
 
       for (var i in this.connectedSlots) {
@@ -242,8 +1696,8 @@ var Signal = function () {
     value: function connect() {
       var type = Signal.AutoConnection;
 
-      for (var _len2 = arguments.length, args = Array(_len2), _key2 = 0; _key2 < _len2; _key2++) {
-        args[_key2] = arguments[_key2];
+      for (var _len11 = arguments.length, args = Array(_len11), _key11 = 0; _key11 < _len11; _key11++) {
+        args[_key11] = arguments[_key11];
       }
 
       if (typeof args[args.length - 1] === "number") {
@@ -277,8 +1731,8 @@ var Signal = function () {
   }, {
     key: "disconnect",
     value: function disconnect() {
-      for (var _len3 = arguments.length, args = Array(_len3), _key3 = 0; _key3 < _len3; _key3++) {
-        args[_key3] = arguments[_key3];
+      for (var _len12 = arguments.length, args = Array(_len12), _key12 = 0; _key12 < _len12; _key12++) {
+        args[_key12] = arguments[_key12];
       }
 
       // type meaning:
@@ -313,8 +1767,8 @@ var Signal = function () {
   }, {
     key: "isConnected",
     value: function isConnected() {
-      for (var _len4 = arguments.length, args = Array(_len4), _key4 = 0; _key4 < _len4; _key4++) {
-        args[_key4] = arguments[_key4];
+      for (var _len13 = arguments.length, args = Array(_len13), _key13 = 0; _key13 < _len13; _key13++) {
+        args[_key13] = arguments[_key13];
       }
 
       var callType = args.length === 1 ? 1 : typeof args[1] === "string" || args[1] instanceof String ? 2 : 3;
@@ -332,8 +1786,8 @@ var Signal = function () {
   }], [{
     key: "signal",
     value: function signal() {
-      for (var _len5 = arguments.length, args = Array(_len5), _key5 = 0; _key5 < _len5; _key5++) {
-        args[_key5] = arguments[_key5];
+      for (var _len14 = arguments.length, args = Array(_len14), _key14 = 0; _key14 < _len14; _key14++) {
+        args[_key14] = arguments[_key14];
       }
 
       return new (Function.prototype.bind.apply(Signal, [null].concat(args)))().signal;
@@ -344,7 +1798,7 @@ var Signal = function () {
       try {
         desc.slot.apply(desc.thisObj, args);
       } catch (err) {
-        console.error("Signal slot error:", err.message, err, Function.prototype.toString.call(desc.slot));
+        console.error("Signal slot error:", err.message, err, desc.slot ? Function.prototype.toString.call(desc.slot) : "desc.slot is undefined!");
       }
     }
   }, {
@@ -378,27 +1832,15 @@ var Signal = function () {
 }();
 
 Signal.$queued = [];
-
 Signal.AutoConnection = 0;
 Signal.DirectConnection = 1;
 Signal.QueuedConnection = 2;
 Signal.UniqueConnection = 128;
 
+
 QmlWeb.Signal = Signal;
 
 var Qt = {
-  rgba: function rgba(r, g, b, a) {
-    var intr = Math.round(r * 255);
-    var intg = Math.round(g * 255);
-    var intb = Math.round(b * 255);
-    return "rgba(" + intr + "," + intg + "," + intb + "," + a + ")";
-  },
-  hsla: function hsla(h, s, l, a) {
-    var inth = Math.round(h * 360);
-    var ints = Math.round(s * 100);
-    var intl = Math.round(l * 100);
-    return "hsla(" + inth + "," + ints + "%," + intl + "%," + a + ")";
-  },
   openUrlExternally: function openUrlExternally(url) {
     var page = window.open(url, "_blank");
     page.focus();
@@ -443,7 +1885,6 @@ var Qt = {
 
     engine.loadImports(tree.$imports, component.$basePath, component.importContextId);
 
-    engine.components[name] = component;
     return component;
   },
 
@@ -488,8 +1929,125 @@ var Qt = {
     return QmlWeb.qmlUrl(url);
   },
 
-  size: function size(width, height) {
-    return new QmlWeb.QSizeF(width, height);
+  // Basic QML types constructors
+  point: function point() {
+    for (var _len15 = arguments.length, args = Array(_len15), _key15 = 0; _key15 < _len15; _key15++) {
+      args[_key15] = arguments[_key15];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QPointF, [null].concat(args)))();
+  },
+  rect: function rect() {
+    for (var _len16 = arguments.length, args = Array(_len16), _key16 = 0; _key16 < _len16; _key16++) {
+      args[_key16] = arguments[_key16];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QRectF, [null].concat(args)))();
+  },
+  size: function size() {
+    for (var _len17 = arguments.length, args = Array(_len17), _key17 = 0; _key17 < _len17; _key17++) {
+      args[_key17] = arguments[_key17];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QSizeF, [null].concat(args)))();
+  },
+  vector2d: function vector2d() {
+    for (var _len18 = arguments.length, args = Array(_len18), _key18 = 0; _key18 < _len18; _key18++) {
+      args[_key18] = arguments[_key18];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QVector2D, [null].concat(args)))();
+  },
+  vector3d: function vector3d() {
+    for (var _len19 = arguments.length, args = Array(_len19), _key19 = 0; _key19 < _len19; _key19++) {
+      args[_key19] = arguments[_key19];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QVector3D, [null].concat(args)))();
+  },
+  vector4d: function vector4d() {
+    for (var _len20 = arguments.length, args = Array(_len20), _key20 = 0; _key20 < _len20; _key20++) {
+      args[_key20] = arguments[_key20];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QVector4D, [null].concat(args)))();
+  },
+  quaternion: function quaternion() {
+    for (var _len21 = arguments.length, args = Array(_len21), _key21 = 0; _key21 < _len21; _key21++) {
+      args[_key21] = arguments[_key21];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QQuaternion, [null].concat(args)))();
+  },
+  matrix4x4: function matrix4x4() {
+    for (var _len22 = arguments.length, args = Array(_len22), _key22 = 0; _key22 < _len22; _key22++) {
+      args[_key22] = arguments[_key22];
+    }
+
+    return new (Function.prototype.bind.apply(QmlWeb.QMatrix4x4, [null].concat(args)))();
+  },
+
+  // Colors
+  rgba: function rgba() {
+    var _QmlWeb$QColor;
+
+    return (_QmlWeb$QColor = QmlWeb.QColor).rgba.apply(_QmlWeb$QColor, arguments);
+  },
+  hsla: function hsla() {
+    var _QmlWeb$QColor2;
+
+    return (_QmlWeb$QColor2 = QmlWeb.QColor).hsla.apply(_QmlWeb$QColor2, arguments);
+  },
+  hsva: function hsva() {
+    var _QmlWeb$QColor3;
+
+    return (_QmlWeb$QColor3 = QmlWeb.QColor).hsva.apply(_QmlWeb$QColor3, arguments);
+  },
+  colorEqual: function colorEqual() {
+    var _QmlWeb$QColor4;
+
+    return (_QmlWeb$QColor4 = QmlWeb.QColor).equal.apply(_QmlWeb$QColor4, arguments);
+  },
+  darker: function darker() {
+    var _QmlWeb$QColor5;
+
+    return (_QmlWeb$QColor5 = QmlWeb.QColor).darker.apply(_QmlWeb$QColor5, arguments);
+  },
+  lighter: function lighter() {
+    var _QmlWeb$QColor6;
+
+    return (_QmlWeb$QColor6 = QmlWeb.QColor).lighter.apply(_QmlWeb$QColor6, arguments);
+  },
+
+  include: function include(path) {
+    var engine = QmlWeb.engine;
+
+    var uri = engine.$resolvePath(path);
+
+    /* Handle recursive includes */
+    if (QmlWeb.executionContext.$qmlJsIncludes === undefined) {
+      QmlWeb.executionContext.$qmlJsIncludes = [];
+    }
+
+    if (QmlWeb.executionContext.$qmlJsIncludes.indexOf(uri) >= 0) {
+      return;
+    }
+
+    QmlWeb.executionContext.$qmlJsIncludes.push(uri);
+
+    var js = engine.loadJS(uri);
+
+    if (!js) {
+      console.error("Unable to load JavaScript module:", uri, path);
+      return;
+    }
+
+    QmlWeb.importJavascriptInContext(js, QmlWeb.executionContext);
+  },
+
+
+  platform: {
+    os: "qmlweb"
   },
 
   // Buttons masks
@@ -509,6 +2067,9 @@ var Qt = {
   // Orientations
   Vertical: 0,
   Horizontal: 1,
+  // Shortcut
+  WindowShortcut: 0,
+  ApplicationShortcut: 1,
   // Keys
   Key_Escape: 27,
   Key_Tab: 9,
@@ -760,13 +2321,17 @@ var QMLBinding = function () {
   }, {
     key: "eval",
     value: function _eval(object, context, basePath) {
+      QmlWeb.executionContext = context;
+      if (basePath) {
+        QmlWeb.engine.$basePath = basePath;
+      }
       // .call is needed for `this` support
-      return this.impl.call(object, object, context, basePath);
+      return this.impl.call(object, object, context);
     }
 
     /**
-     * Compile binding. Afterwards you may call binding.eval to evaluate.
-     */
+    * Compile binding. Afterwards you may call binding.eval to evaluate.
+    */
 
   }, {
     key: "compile",
@@ -778,7 +2343,7 @@ var QMLBinding = function () {
   }], [{
     key: "bindSrc",
     value: function bindSrc(src, isFunction) {
-      return new Function("__executionObject", "__executionContext", "__basePath", "\n      QmlWeb.executionContext = __executionContext;\n      if (__basePath) {\n        QmlWeb.engine.$basePath = __basePath;\n      }\n      with(QmlWeb) with(__executionContext) with(__executionObject) {\n        " + (isFunction ? "" : "return") + " " + src + "\n      }\n    ");
+      return new Function("__executionObject", "__executionContext", "\n      with(QmlWeb) with(__executionContext) with(__executionObject) {\n        " + (isFunction ? "" : "return") + " " + src + "\n      }\n    ");
     }
   }]);
 
@@ -797,12 +2362,16 @@ QmlWeb.qmlBoolean = QMLBoolean;
 // This variable points to the currently running engine.
 QmlWeb.engine = null;
 
+QmlWeb.useShadowDom = true;
+
 var geometryProperties = ["width", "height", "fill", "x", "y", "left", "right", "top", "bottom"];
 
 // QML engine. EXPORTED.
 
 var QMLEngine = function () {
   function QMLEngine(element) {
+    var _this14 = this;
+
     _classCallCheck(this, QMLEngine);
 
     //----------Public Members----------
@@ -810,8 +2379,13 @@ var QMLEngine = function () {
     this.fps = 60;
     // Math.floor, causes bugs to timing?
     this.$interval = Math.floor(1000 / this.fps);
-    this.running = false;
-    this.rootElement = element;
+    this.dom = element || document.body;
+
+    // Target for the DOM children
+    this.domTarget = this.dom;
+    if (QmlWeb.useShadowDom && this.dom.attachShadow) {
+      this.domTarget = this.dom.attachShadow({ mode: "open" });
+    }
 
     // Cached component trees (post-QmlWeb.convertToEngine)
     this.components = {};
@@ -858,22 +2432,53 @@ var QMLEngine = function () {
 
     //----------Construct----------
 
-    // TODO: Move to module initialization
-    var QMLBaseObject = QmlWeb.getConstructor("QtQml", "2.0", "QtObject");
-    var constructors = QmlWeb.constructors;
-    for (var i in constructors) {
-      if (constructors[i].getAttachedObject) {
-        QmlWeb.setupGetter(QMLBaseObject.prototype, i, constructors[i].getAttachedObject);
+    // No QML stuff should stand out the root element
+    this.dom.style.overflow = "hidden";
+
+    // Needed to make absolute positioning work
+    if (!this.dom.style.position) {
+      var style = window.getComputedStyle(this.dom);
+      if (style.getPropertyValue("position") === "static") {
+        this.dom.style.position = "relative";
+        this.dom.style.top = "0";
+        this.dom.style.left = "0";
       }
     }
+
+    window.addEventListener("resize", function () {
+      return _this14.updateGeometry();
+    });
   }
 
   //---------- Public Methods ----------
 
-  // Start the engine
-
-
   _createClass(QMLEngine, [{
+    key: "updateGeometry",
+    value: function updateGeometry() {
+      // we have to call `this.implicitHeight =` and `this.implicitWidth =`
+      // each time the root element changes it's geometry
+      // to reposition child elements of qml scene
+      var width = void 0;
+      var height = void 0;
+      if (this.dom === document.body) {
+        width = window.innerWidth;
+        height = window.innerHeight;
+      } else {
+        var style = window.getComputedStyle(this.dom);
+        width = parseFloat(style.getPropertyValue("width"));
+        height = parseFloat(style.getPropertyValue("height"));
+      }
+      if (width) {
+        this.rootObject.width = width;
+      }
+      if (height) {
+        this.rootObject.height = height;
+      }
+    }
+
+    // Start the engine
+
+  }, {
     key: "start",
     value: function start() {
       QmlWeb.engine = this;
@@ -1007,10 +2612,14 @@ var QMLEngine = function () {
       component.$file = file; // just for debugging
 
       this.rootObject = component.$createObject(parentComponent);
-      component.finalizeImports(this.rootContext());
+      if (this.rootObject.dom) {
+        this.domTarget.appendChild(this.rootObject.dom);
+      }
       this.$initializePropertyBindings();
 
       this.start();
+
+      this.updateGeometry();
 
       this.callCompletedSignals();
 
@@ -1173,8 +2782,10 @@ var QMLEngine = function () {
       var nameIsUrl = name.indexOf("//") === 0 || name.indexOf("://") >= 0;
       // is it a module name, e.g. QtQuick, QtQuick.Controls, etc
       var nameIsQualifiedModuleName = entry[4];
+      // is it a js file
+      var nameIsJs = name.slice(-3) === ".js";
       // local [relative] dir
-      var nameIsDir = !nameIsQualifiedModuleName && !nameIsUrl;
+      var nameIsDir = !nameIsQualifiedModuleName && !nameIsUrl && !nameIsJs;
 
       if (nameIsDir) {
         name = this.$resolvePath(name, currentFileDir);
@@ -1196,8 +2807,10 @@ var QMLEngine = function () {
           // nameIsUrl => url do not need dirs
           // nameIsDir => already computed full path above
           content = QmlWeb.readQmlDir(name);
+        } else if (nameIsJs) {
+          // 3. Js file, don't need qmldir
         } else {
-          // 3. qt-style lookup for qualified module
+          // 4. qt-style lookup for qualified module
           var probableDirs = [currentFileDir].concat(this.importPathList());
           var diredName = name.replace(/\./g, "/");
 
@@ -1261,18 +2874,47 @@ var QMLEngine = function () {
   }, {
     key: "$initKeyboard",
     value: function $initKeyboard() {
-      var _this3 = this;
+      var _this15 = this;
 
-      document.onkeypress = function (e) {
-        var focusedElement = _this3.focusedElement();
+      document.onkeydown = function (e) {
+        var focusedElement = _this15.focusedElement();
         var event = QmlWeb.eventToKeyboard(e || window.event);
         var eventName = QmlWeb.keyboardSignals[event.key];
 
+        if (_this15.rootObject.$shortcuts) {
+          var _iteratorNormalCompletion2 = true;
+          var _didIteratorError2 = false;
+          var _iteratorError2 = undefined;
+
+          try {
+            for (var _iterator2 = _this15.rootObject.$shortcuts[Symbol.iterator](), _step2; !(_iteratorNormalCompletion2 = (_step2 = _iterator2.next()).done); _iteratorNormalCompletion2 = true) {
+              var shortcut = _step2.value;
+
+              shortcut.Keys.$onPress(event);
+              if (event.accepted) {
+                break;
+              }
+            }
+          } catch (err) {
+            _didIteratorError2 = true;
+            _iteratorError2 = err;
+          } finally {
+            try {
+              if (!_iteratorNormalCompletion2 && _iterator2.return) {
+                _iterator2.return();
+              }
+            } finally {
+              if (_didIteratorError2) {
+                throw _iteratorError2;
+              }
+            }
+          }
+        }
         while (focusedElement && !event.accepted) {
           var backup = focusedElement.$context.event;
           focusedElement.$context.event = event;
-          focusedElement.Keys.pressed(event);
-          if (eventName) {
+          focusedElement.Keys.$onPress(event);
+          if (eventName && focusedElement.Keys[eventName]) {
             focusedElement.Keys[eventName](event);
           }
           focusedElement.$context.event = backup;
@@ -1285,7 +2927,7 @@ var QMLEngine = function () {
       };
 
       document.onkeyup = function (e) {
-        var focusedElement = _this3.focusedElement();
+        var focusedElement = _this15.focusedElement();
         var event = QmlWeb.eventToKeyboard(e || window.event);
 
         while (focusedElement && !event.accepted) {
@@ -1374,12 +3016,28 @@ var QMLEngine = function () {
         return undefined;
       }
 
+      var jsData = void 0;
       if (uri.scheme === "qrc://") {
-        return QmlWeb.qrc[uri.path];
+        jsData = QmlWeb.qrc[uri.path];
+      } else {
+        QmlWeb.loadParser();
+        jsData = QmlWeb.jsparse(QmlWeb.getUrlContents(file));
       }
 
-      QmlWeb.loadParser();
-      return QmlWeb.jsparse(QmlWeb.getUrlContents(file));
+      if (!jsData) {
+        return undefined;
+      }
+
+      // Remove any ".pragma" statements, as they are not valid JavaScript
+      jsData.source = jsData.source.replace(/\.pragma.*(?:\r\n|\r|\n)/, "\n");
+
+      var contextSetter = new Function("$context", "\n      with(QmlWeb) with ($context) {\n        " + jsData.source + "\n      }\n      " + jsData.exports.map(function (sym) {
+        return "$context." + sym + " = " + sym + ";";
+      }).join("") + "\n    ");
+
+      this.js[file] = contextSetter;
+
+      return contextSetter;
     }
   }, {
     key: "$registerStart",
@@ -1445,13 +3103,24 @@ var QMLEngine = function () {
   }, {
     key: "$parseURI",
     value: function $parseURI(uri) {
-      var match = uri.match(/^([^/]*?:\/\/)(.*?)(\/.*)$/);
-      if (match) {
-        return {
-          scheme: match[1],
-          authority: match[2],
-          path: match[3]
-        };
+      if (!uri.match(/^qrc:\//i)) {
+        var match = uri.match(/^([^/]*?:\/\/)(.*?)(\/.*)$/);
+        if (match) {
+          return {
+            scheme: match[1],
+            authority: match[2],
+            path: QmlWeb.helpers.reduceUri(match[3])
+          };
+        }
+      } else {
+        var _match = uri.match(/^([^/]*?:\/\/?)(.*?)$/);
+        if (_match) {
+          return {
+            scheme: "qrc://",
+            authority: "",
+            path: QmlWeb.helpers.reduceUri(_match[2])
+          };
+        }
       }
       return undefined;
     }
@@ -1463,9 +3132,15 @@ var QMLEngine = function () {
     value: function $resolvePath(file) {
       var basePath = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : this.$basePath;
 
-      // probably, replace :// with :/ ?
-      if (!file || file.indexOf("://") !== -1 || file.indexOf("data:") === 0 || file.indexOf("blob:") === 0) {
+      if (!file || file.indexOf(":/") !== -1) {
         return file;
+      }
+
+      var schemes = ["data:", "blob:", "about:"];
+      for (var i = 0; i < schemes.length; i++) {
+        if (file.lastIndexOf(schemes[i], 0) === 0) {
+          return file;
+        }
       }
 
       var basePathURI = this.$parseURI(basePath);
@@ -1603,6 +3278,8 @@ var QMLProperty = function () {
   _createClass(QMLProperty, [{
     key: "$setVal",
     value: function $setVal(val, componentScope) {
+      var _this16 = this;
+
       var constructors = QmlWeb.constructors;
       if (constructors[this.type] === QmlWeb.qmlList) {
         this.val = QmlWeb.qmlList({
@@ -1611,9 +3288,9 @@ var QMLProperty = function () {
           context: componentScope
         });
       } else if (val instanceof QmlWeb.QMLMetaElement) {
-        var _QMLComponent = QmlWeb.getConstructor("QtQml", "2.0", "Component");
-        if (constructors[val.$class] === _QMLComponent || constructors[this.type] === _QMLComponent) {
-          this.val = new _QMLComponent({
+        var QMLComponent = QmlWeb.getConstructor("QtQml", "2.0", "Component");
+        if (constructors[val.$class] === QMLComponent || constructors[this.type] === QMLComponent) {
+          this.val = new QMLComponent({
             object: val,
             parent: this.obj,
             context: componentScope
@@ -1630,12 +3307,35 @@ var QMLProperty = function () {
             context: componentScope
           });
         }
+      } else if (!constructors[this.type]) {
+        this.val = val;
+      } else if (constructors[this.type].requireParent) {
+        this.val = new constructors[this.type](this.obj, val);
+      } else if (val === undefined && constructors[this.type].nonNullableType) {
+        this.val = new constructors[this.type]();
+      } else if (constructors[this.type].requireConstructor) {
+        this.val = new constructors[this.type](val);
       } else if (val instanceof Object || val === undefined || val === null) {
         this.val = val;
       } else if (constructors[this.type].plainType) {
         this.val = constructors[this.type](val);
       } else {
         this.val = new constructors[this.type](val);
+      }
+      if (this.val && this.val.$changed) {
+        this.val.$changed.connect(function () {
+          var oldVal = _this16.val; // TODO
+          _this16.changed(_this16.val, oldVal, _this16.name);
+        });
+      } else if (this.val && this.val.$properties) {
+        Object.keys(this.val.$properties).forEach(function (pname) {
+          var prop = _this16.val.$properties[pname];
+          if (!prop || !prop.connect) return;
+          // TODO: oldVal
+          prop.connect(function () {
+            return _this16.changed(_this16.val, _this16.val, _this16.name);
+          });
+        });
       }
     }
 
@@ -1695,10 +3395,6 @@ var QMLProperty = function () {
       if (QMLProperty.evaluatingProperty) {
         //console.log(this,QMLProperty.evaluatingPropertyStack.slice(0),this.val);
         this.changed.connect(QMLProperty.evaluatingProperty, QMLProperty.prototype.update, QmlWeb.Signal.UniqueConnection);
-      }
-
-      if (this.val && this.val.$get) {
-        return this.val.$get();
       }
 
       return this.val;
@@ -1866,6 +3562,169 @@ window.addEventListener("load", function () {
     }
   }
 });
+
+var anchorNames = ["left", "right", "top", "bottom", "verticalCenter", "horizontalCenter"];
+
+var ignoreProps = ["x", "y", "z", "scale", "rotation", "implicitWidth", "implicitHeight"];
+
+function getProperties(file) {
+  // TODO: implement a cleaner way
+
+  var div = document.createElement("div");
+  var engine = new QmlWeb.QMLEngine(div);
+  engine.loadFile(file);
+
+  var qml = engine.rootObject;
+  var properties = Object.keys(qml.$properties).filter(function (name) {
+    // Invalid names
+    if (!name.match(/^[a-z]+$/i) || name === "is") return false;
+
+    // We don't need anchors
+    if (anchorNames.indexOf(name) !== -1) return false;
+
+    // These properties are not supported in a good way on top-level items
+    if (ignoreProps.indexOf(name) !== -1) return false;
+
+    var type = qml.$properties[name].type;
+    return ["real", "color", "int", "bool", "string"].indexOf(type) !== -1;
+  });
+
+  engine.stop();
+  return properties;
+}
+
+function registerElement(name, file) {
+  // Delay until the document is fully loaded
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () {
+      registerElement(name, file);
+    });
+    return;
+  }
+
+  // Bail out if Custom Elements v1 are not present
+  if (!window.customElements) {
+    throw new Error("window.customElements are not supported. Consider installing a polyfill.");
+  }
+
+  // We need attributes list at this point, those form a static property
+  var properties = getProperties(file);
+  var attributes = properties.map(function (pname) {
+    return pname.toLowerCase();
+  });
+  var attr2prop = properties.reduce(function (map, pname) {
+    map[pname.toLowerCase()] = pname;
+    return map;
+  }, {});
+
+  var QmlElement = function (_HTMLElement) {
+    _inherits(QmlElement, _HTMLElement);
+
+    function QmlElement() {
+      _classCallCheck(this, QmlElement);
+
+      return _possibleConstructorReturn(this, (QmlElement.__proto__ || Object.getPrototypeOf(QmlElement)).apply(this, arguments));
+    }
+
+    _createClass(QmlElement, [{
+      key: "connectedCallback",
+      value: function connectedCallback() {
+        var _this18 = this;
+
+        // Default wrapper display is inline-block to support native width/height
+        var computedStyle = window.getComputedStyle(this);
+        if (computedStyle.display === "inline") {
+          this.style.display = "inline-block";
+        }
+
+        var engine = this.engine = new QmlWeb.QMLEngine(this);
+        engine.loadFile(file);
+        engine.start();
+        var qml = this.qml = engine.rootObject;
+
+        // Bind attributes
+        attributes.forEach(function (attr) {
+          var pname = attr2prop[attr] || attr;
+          var val = _this18.getAttribute(attr);
+          if (typeof val === "string") {
+            qml[pname] = val;
+          }
+          _this18.applyAttribute(attr);
+          Object.defineProperty(_this18, attr, {
+            get: function get() {
+              return this.qml[pname];
+            },
+            set: function set(value) {
+              this.qml[pname] = value;
+              this.applyAttribute(attr);
+            }
+          });
+          qml.$properties[pname].changed.connect(function () {
+            return _this18.applyAttribute(attr);
+          });
+        });
+
+        // Set and update wrapper width/height
+        this.style.width = qml.width + "px";
+        this.style.height = qml.height + "px";
+        qml.$properties.width.changed.connect(function (width) {
+          _this18.style.width = width + "px";
+        });
+        qml.$properties.height.changed.connect(function (height) {
+          _this18.style.height = height + "px";
+        });
+      }
+    }, {
+      key: "attributeChangedCallback",
+      value: function attributeChangedCallback(attr, oldValue, newValue) {
+        if (!this.qml) return;
+        var pname = attr2prop[attr] || attr;
+        var prop = this.qml.$properties[pname];
+        if (!prop) return;
+        switch (prop.type) {
+          case "bool":
+            this.qml[pname] = typeof newValue === "string";
+            break;
+          default:
+            this.qml[pname] = newValue;
+        }
+      }
+    }, {
+      key: "applyAttribute",
+      value: function applyAttribute(attr) {
+        var pname = attr2prop[attr] || attr;
+        var prop = this.qml.$properties[pname];
+        if (!prop) {
+          this.deleteAttribute(attr);
+          return;
+        }
+        var value = this.qml[pname];
+        switch (prop.type) {
+          case "bool":
+            if (value) {
+              this.setAttribute(attr, "");
+            } else {
+              this.removeAttribute(attr);
+            }
+            break;
+          default:
+            this.setAttribute(attr, this.qml[pname]);
+        }
+      }
+    }], [{
+      key: "observedAttributes",
+      get: function get() {
+        return attributes;
+      }
+    }]);
+
+    return QmlElement;
+  }(HTMLElement);
+
+  window.customElements.define(name, QmlElement);
+}
+
+QmlWeb.registerElement = registerElement;
 
 var Easing = {
   Linear: 1,
@@ -2143,8 +4002,8 @@ var QmlWebHelpers = function () {
     value: function mergeObjects() {
       var merged = {};
 
-      for (var _len6 = arguments.length, args = Array(_len6), _key6 = 0; _key6 < _len6; _key6++) {
-        args[_key6] = arguments[_key6];
+      for (var _len23 = arguments.length, args = Array(_len23), _key23 = 0; _key23 < _len23; _key23++) {
+        args[_key23] = arguments[_key23];
       }
 
       for (var i in args) {
@@ -2158,6 +4017,25 @@ var QmlWebHelpers = function () {
       }
       return merged;
     }
+  }, {
+    key: "reduceUri",
+    value: function reduceUri(uri) {
+      var reducedUri = uri;
+      var match = void 0;
+      // eslint-disable-next-line no-cond-assign
+      while (match = reducedUri.match(/\/?\.\//)) {
+        var part1 = reducedUri.slice(0, match.index);
+        var part2 = reducedUri.slice(match.index + match[0].length);
+        reducedUri = part1 + "/" + part2;
+      }
+      // eslint-disable-next-line no-cond-assign
+      while (match = reducedUri.match(/([^/]+)(\/\.\.)\/?/)) {
+        var _part = reducedUri.slice(0, match.index);
+        var _part2 = reducedUri.slice(match.index + match[0].length);
+        reducedUri = _part + "/" + _part2;
+      }
+      return reducedUri;
+    }
   }]);
 
   return QmlWebHelpers;
@@ -2165,31 +4043,44 @@ var QmlWebHelpers = function () {
 
 QmlWeb.helpers = QmlWebHelpers;
 
-/* @license
+/* eslint-disable no-unused-vars */
 
-MIT License
+function formatString(sourceText, n) {
+  var text = sourceText;
+  if (typeof n !== "undefined") {
+    if (typeof n !== "number") {
+      throw new Error("(n) must be a number");
+    }
+    text = text.replace(/%n/, n.toString(10));
+  }
+  return text;
+}
 
-Copyright (c) 2011 Lauri Paimen <lauri@paimen.info>
-Copyright (c) 2015 Pavel Vasev <pavel.vasev@gmail.com> - initial and working
-                                                         import implementation.
-Copyright (c) 2016 QmlWeb contributors
+QmlWeb.qsTr = function (sourceText, disambiguation, n) {
+  return formatString(sourceText, n);
+};
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
+QmlWeb.qsTrId = function (id, n) {
+  return formatString(id, n);
+};
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+QmlWeb.qsTranslate = function (context, sourceText, disambiguation, n) {
+  return formatString(sourceText, n);
+};
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+// Somewhy these are documented, but not defined in Qt QML 5.10
+/*
+QmlWeb.qsTrIdNoOp = function(id) {
+  return id;
+};
+
+QmlWeb.qsTrNoOp = function(sourceText, disambiguation) {
+  return sourceText;
+};
+
+QmlWeb.qsTranslateNoOp = function(context, sourceText, disambiguation) {
+  return sourceText;
+};
 */
 
 /**
@@ -2289,25 +4180,34 @@ function readQmlDir(url) {
 
   var lines = qmldir.split(/\r?\n/);
   for (var i = 0; i < lines.length; i++) {
-    // trim
-    var line = lines[i].replace(/^\s+|\s+$/g, "");
-    if (!line.length || line[0] === "#") {
-      // Empty line or comment
-      continue;
-    }
-    var match = line.split(/\s+/);
-    if (match.length === 2 || match.length === 3) {
-      if (match[0] === "plugin") {
-        console.log(url + ": qmldir plugins are not supported!");
-      } else if (match[0] === "internal") {
-        internals[match[1]] = { url: makeurl(match[2]) };
-      } else if (match.length === 2) {
-        externals[match[0]] = { url: makeurl(match[1]) };
-      } else {
-        externals[match[0]] = { url: makeurl(match[2]), version: match[1] };
-      }
-    } else {
-      console.log(url + ": unmatched: " + line);
+    var line = lines[i].trim();
+    if (!line.length || line[0] === "#") continue; // Empty line or comment
+    var parts = line.split(/\s+/);
+    var res = {};
+    switch (parts[0]) {
+      case "designersupported": // Just a flag for IDE
+      case "typeinfo":
+        // For IDE code completion etc
+        break;
+      case "plugin":
+      case "classname":
+      case "depends":
+      case "module":
+        console.log(url + ": qmldir \"" + parts[0] + "\" entries are not supported");
+        break;
+      case "internal":
+      case "singleton":
+        res[parts[0]] = true;
+        parts.shift();
+      // fall through
+      default:
+        if (parts.length === 2) {
+          res.url = makeurl(parts[1]);
+        } else {
+          res.version = parts[1];
+          res.url = makeurl(parts[2]);
+        }
+        externals[parts[0]] = res;
     }
   }
   return { internals: internals, externals: externals };
@@ -2316,13 +4216,13 @@ function readQmlDir(url) {
 QmlWeb.getUrlContents = getUrlContents;
 QmlWeb.readQmlDir = readQmlDir;
 
-function importJavascriptInContext(jsData, $context) {
-  /* Remove any ".pragma" statements, as they are not valid JavaScript */
-  var source = jsData.source.replace(/\.pragma.*(?:\r\n|\r|\n)/, "\n");
-  // TODO: pass more objects to the scope?
-  new Function("jsData", "$context", "\n    with(QmlWeb) with ($context) {\n      " + source + "\n    }\n    " + jsData.exports.map(function (sym) {
-    return "$context." + sym + " = " + sym + ";";
-  }).join("") + "\n  ")(jsData, $context);
+function importJavascriptInContext(contextSetter, $context) {
+  /* Set the QmlWeb.executionContext so that any internal calls to Qt.include
+   * will have the proper context */
+  var oldExecutionContext = QmlWeb.executionContext;
+  QmlWeb.executionContext = $context;
+  contextSetter($context);
+  QmlWeb.executionContext = oldExecutionContext;
 }
 
 QmlWeb.importJavascriptInContext = importJavascriptInContext;
@@ -2345,8 +4245,8 @@ QmlWeb.eventToKeyboard = function (e) {
     count: 1,
     isAutoRepeat: false,
     key: QmlWeb.keyCodeToQt(e),
-    modifiers: e.ctrlKey * QmlWeb.Qt.CtrlModifier | e.altKey * QmlWeb.Qt.AltModifier | e.shiftKey * QmlWeb.Qt.ShiftModifier | e.metaKey * QmlWeb.Qt.MetaModifier | e.keypad * QmlWeb.Qt.KeypadModifier,
-    text: String.fromCharCode(e.charCode)
+    modifiers: e.ctrlKey * QmlWeb.Qt.ControlModifier | e.altKey * QmlWeb.Qt.AltModifier | e.shiftKey * QmlWeb.Qt.ShiftModifier | e.metaKey * QmlWeb.Qt.MetaModifier | e.keypad * QmlWeb.Qt.KeypadModifier,
+    text: e.key || String.fromCharCode(e.charCode || e.keyCode)
   };
 };
 
@@ -2369,6 +4269,16 @@ var modules = {
     bool: QmlWeb.qmlBoolean,
     list: QmlWeb.qmlList,
     color: QmlWeb.QColor,
+    font: QmlWeb.QFont,
+    keysequence: QmlWeb.QKeySequence,
+    size: QmlWeb.QSizeF,
+    point: QmlWeb.QPointF,
+    rect: QmlWeb.QRectF,
+    vector2d: QmlWeb.QVector2D,
+    vector3d: QmlWeb.QVector3D,
+    vector4d: QmlWeb.QVector4D,
+    quaternion: QmlWeb.QQuaternion,
+    matrix4x4: QmlWeb.QMatrix4x4,
     enum: QmlWeb.qmlNumber,
     url: QmlWeb.qmlUrl,
     variant: QmlWeb.qmlVariant,
@@ -2378,8 +4288,6 @@ var modules = {
 
 // All object constructors
 QmlWeb.constructors = modules.Main;
-
-var dependants = {};
 
 var perImportContextConstructors = {};
 var importContextIds = 0;
@@ -2392,90 +4300,59 @@ function registerGlobalQmlType(name, type) {
 }
 
 // Helper. Register a type to a module
-function registerQmlType(options, constructor) {
-  if (constructor !== undefined) {
-    options.constructor = constructor;
+function registerQmlType(spec) {
+  if (!/.*_.*/.test(spec.name)) {
+    throw new Error("Invalid class name: " + spec.name);
   }
 
-  if (typeof options.baseClass === "string") {
-    var _ret = function () {
-      // TODO: Does not support version specification (yet?)
-      var baseModule = void 0;
-      var baseName = void 0;
-      var dot = options.baseClass.lastIndexOf(".");
-      if (dot === -1) {
-        baseModule = options.module;
-        baseName = options.baseClass;
-      } else {
-        baseModule = options.baseClass.substring(0, dot);
-        baseName = options.baseClass.substring(dot + 1);
-      }
-      var found = (modules[baseModule] || []).filter(function (descr) {
-        return descr.name === baseName;
-      });
-      if (found.length > 0) {
-        // Ok, we found our base class
-        options.baseClass = found[0].constructor;
-      } else {
-        // Base class not found, delay the loading
-        var baseId = [baseModule, baseName].join(".");
-        if (!dependants.hasOwnProperty(baseId)) {
-          dependants[baseId] = [];
-        }
-        dependants[baseId].push(options);
-        return {
-          v: void 0
-        };
-      }
-    }();
+  var name = spec.name.replace(/.*_/, "");
+  var module = spec.name.replace(/(_[0-9]+)?_[^_]+$/, "").replace(/_/g, ".");
 
-    if ((typeof _ret === "undefined" ? "undefined" : _typeof(_ret)) === "object") return _ret.v;
-  }
-
-  var descriptor = typeof options === "function" ? {
-    module: options.module,
-    name: options.element,
-    versions: options.versions,
-    baseClass: options.baseClass,
-    enums: options.enums,
-    signals: options.signals,
-    defaultProperty: options.defaultProperty,
-    properties: options.properties,
-    constructor: options
-  } : options;
-
-  descriptor.constructor.$qmlTypeInfo = {
-    enums: descriptor.enums,
-    signals: descriptor.signals,
-    defaultProperty: descriptor.defaultProperty,
-    properties: descriptor.properties
+  spec.$qmlTypeInfo = {
+    enums: spec.hasOwnProperty("enums") ? spec.enums : {},
+    signals: spec.hasOwnProperty("signals") ? spec.signals : {},
+    properties: spec.hasOwnProperty("properties") ? spec.properties : {},
+    defaultProperty: spec.defaultProperty
   };
 
-  if (descriptor.global) {
-    registerGlobalQmlType(descriptor.name, descriptor.constructor);
+  if (spec.hasOwnProperty("global") && spec.global) {
+    registerGlobalQmlType(name, spec);
   }
 
   var moduleDescriptor = {
-    name: descriptor.name,
-    versions: descriptor.versions,
-    constructor: descriptor.constructor
+    name: name,
+    versions: spec.hasOwnProperty("versions") ? spec.versions : /.*/,
+    constructor: spec
   };
-
-  if (typeof modules[descriptor.module] === "undefined") {
-    modules[descriptor.module] = [];
+  if (!modules.hasOwnProperty(module)) {
+    modules[module] = [];
   }
-  modules[descriptor.module].push(moduleDescriptor);
+  modules[module].push(moduleDescriptor);
 
-  if (typeof descriptor.baseClass !== "undefined") {
-    inherit(descriptor.constructor, descriptor.baseClass);
-  }
-
-  var id = [descriptor.module, descriptor.name].join(".");
-  if (dependants.hasOwnProperty(id)) {
-    dependants[id].forEach(function (opt) {
-      return registerQmlType(opt);
-    });
-    dependants[id].length = 0;
+  // TODO: Move to module initialization?
+  /*
+    http://doc.qt.io/qt-5/qtqml-syntax-objectattributes.html#attached-properties-and-attached-signal-handlers
+     Some object treated as Attached. For example, Component.
+    Here, we set property to object `QMLBaseObject.prototype` with name of that
+    object, and with specific getter func.
+    E.g., we create "someitem.Component" here.
+    Later, if somebody will read that property, the getter will be invoked.
+    Here all getters are set to `getAttachedObject` only, which is actually
+    dedicated for Component attached object.
+    The code of `getAttachedObject` checks whether $Component internal
+    variable exist, and creates it if it absent.
+    Then, `getAttachedObject` adds self "completed" signal to global
+    `engine.completedSignals`.
+    That is how completed handlers gathered into global list. This list then
+    is called by `engine.callCompletedSignals`.
+     p.s. At the moment, Repeater and Loader manually call
+    `Component.completed` signals on objects they create.
+    At the same time, those signals are still pushed to
+    `engine.completedSignals` by getAttachedObject.
+  */
+  if (spec.getAttachedObject) {
+    var QMLBaseObject = QmlWeb.getConstructor("QtQml", "2.0", "QtObject");
+    QmlWeb.setupGetter(QMLBaseObject.prototype, name, spec.getAttachedObject);
   }
 }
 
@@ -2506,6 +4383,45 @@ function getModuleConstructors(moduleName, version) {
   return constructors;
 }
 
+function getDirectoryConstructorsAt(path) {
+  var keys = Object.keys(QmlWeb.qrc).filter(function (key) {
+    return key.startsWith(path) && key.match(/\.qml$/i);
+  });
+  var constructors = [];
+  var QMLComponent = QmlWeb.getConstructor("QtQml", "2.0", "Component");
+
+  keys.forEach(function (key) {
+    var parts = key.split("/");
+    var name = parts[parts.length - 1].replace(/\.qml/i, "");
+    // eslint-disable-next-line no-undef
+    var engine = convertToEngine(QmlWeb.qrc[key]);
+    constructors[name] = function (meta) {
+      var delegate = new QMLComponent({
+        context: meta.$context,
+        parent: meta.parent,
+        object: engine,
+        super: meta.super
+      });
+      return delegate.createObject(meta.parent);
+    };
+  });
+  return constructors;
+}
+
+function getDirectoryConstructors(moduleName, object) {
+  var schemeRegex = /^qrc:\/+/i;
+  if (moduleName.match(schemeRegex)) {
+    return getDirectoryConstructorsAt(QmlWeb.helpers.reduceUri(moduleName.replace(schemeRegex, "")));
+  } else if (object.$context && object.$context.$basePath && object.$context.$basePath.match(schemeRegex)) {
+    var tmp = object.$context.$basePath.replace(schemeRegex, "");
+    var path = tmp + "/" + moduleName;
+
+    return getDirectoryConstructorsAt(QmlWeb.helpers.reduceUri(path));
+  }
+  console.warn("Directory import only supported with qrc scheme");
+  return null;
+}
+
 function loadImports(self, imports) {
   var mergeObjects = QmlWeb.helpers.mergeObjects;
   var constructors = mergeObjects(modules.Main);
@@ -2522,61 +4438,24 @@ function loadImports(self, imports) {
         moduleVersion = _imports$i[2],
         moduleAlias = _imports$i[3];
 
-    var moduleConstructors = getModuleConstructors(moduleName, moduleVersion);
+    var addedConstructors = void 0;
+    if (typeof moduleVersion === "number") {
+      var versionString = moduleVersion % 1 === 0 ? moduleVersion.toFixed(1) : moduleVersion.toString();
+      addedConstructors = getModuleConstructors(moduleName, versionString);
+    } else {
+      addedConstructors = getDirectoryConstructors(moduleName, self);
+    }
+    if (!addedConstructors) continue;
 
     if (moduleAlias !== "") {
-      constructors[moduleAlias] = mergeObjects(constructors[moduleAlias], moduleConstructors);
+      constructors[moduleAlias] = mergeObjects(constructors[moduleAlias], addedConstructors);
     } else {
-      constructors = mergeObjects(constructors, moduleConstructors);
+      constructors = mergeObjects(constructors, addedConstructors);
     }
   }
   self.importContextId = importContextIds++;
   perImportContextConstructors[self.importContextId] = constructors;
   QmlWeb.constructors = constructors; // TODO: why do we need this?
-}
-
-function inherit(constructor, baseClass) {
-  var oldProto = constructor.prototype;
-  constructor.prototype = Object.create(baseClass.prototype);
-  Object.getOwnPropertyNames(oldProto).forEach(function (prop) {
-    constructor.prototype[prop] = oldProto[prop];
-  });
-  constructor.prototype.constructor = baseClass;
-}
-
-function callSuper(self, meta) {
-  var info = meta.super.$qmlTypeInfo || {};
-  meta.super = meta.super.prototype.constructor;
-  meta.super.call(self, meta);
-
-  if (info.enums) {
-    // TODO: not exported to the whole file scope yet
-    Object.keys(info.enums).forEach(function (name) {
-      self[name] = info.enums[name];
-
-      if (!global[name]) {
-        global[name] = self[name]; // HACK
-      }
-    });
-  }
-  if (info.properties) {
-    Object.keys(info.properties).forEach(function (name) {
-      var desc = info.properties[name];
-      if (typeof desc === "string") {
-        desc = { type: desc };
-      }
-      QmlWeb.createProperty(desc.type, self, name, desc);
-    });
-  }
-  if (info.signals) {
-    Object.keys(info.signals).forEach(function (name) {
-      var params = info.signals[name];
-      self[name] = QmlWeb.Signal.signal(params);
-    });
-  }
-  if (info.defaultProperty) {
-    self.$defaultProperty = info.defaultProperty;
-  }
 }
 
 /**
@@ -2671,7 +4550,6 @@ QmlWeb.registerGlobalQmlType = registerGlobalQmlType;
 QmlWeb.registerQmlType = registerQmlType;
 QmlWeb.getConstructor = getConstructor;
 QmlWeb.loadImports = loadImports;
-QmlWeb.callSuper = callSuper;
 QmlWeb.construct = construct;
 
 /**
@@ -2689,9 +4567,14 @@ function createProperty(type, obj, propName) {
   obj.$properties[propName] = prop;
   obj.$properties[propName].set(options.initialValue, QMLProperty.ReasonInit);
 
-  var getter = function getter() {
-    return obj.$properties[propName].get();
-  };
+  var getter = void 0;
+  if (options.get) {
+    getter = options.get.bind(obj);
+  } else {
+    getter = function getter() {
+      return obj.$properties[propName].get();
+    };
+  }
   var setter = void 0;
   if (options.readOnly) {
     setter = function setter(newVal) {
@@ -2700,6 +4583,8 @@ function createProperty(type, obj, propName) {
       }
       obj.$properties[propName].set(newVal, QMLProperty.ReasonUser);
     };
+  } else if (options.set) {
+    setter = options.set.bind(obj);
   } else {
     setter = function setter(newVal) {
       obj.$properties[propName].set(newVal, QMLProperty.ReasonUser);
@@ -2707,8 +4592,31 @@ function createProperty(type, obj, propName) {
   }
   QmlWeb.setupGetterSetter(obj, propName, getter, setter);
   if (obj.$isComponentRoot) {
-    QmlWeb.setupGetterSetter(obj.$context, propName, getter, setter);
+    var skip = false;
+    if (options.noContextOverride) {
+      // Don't override context properties if options.noContextOverride is on
+      var descr = Object.getOwnPropertyDescriptor(obj.$context, propName);
+      skip = descr && (descr.get || descr.set);
+    }
+    if (!skip) {
+      QmlWeb.setupGetterSetter(obj.$context, propName, getter, setter);
+    }
   }
+}
+
+/**
+ * Create property getters and setters for object.
+ * @param {Object} obj Object for which gsetters will be set
+ * @param {Object} properties An object containing properties descriptors
+ */
+function createProperties(obj, properties) {
+  Object.keys(properties).forEach(function (name) {
+    var desc = properties[name];
+    if (typeof desc === "string") {
+      desc = { type: desc };
+    }
+    createProperty(desc.type, obj, name, desc);
+  });
 }
 
 /**
@@ -2724,12 +4632,9 @@ function applyProperties(metaObject, item, objectScopeIn, componentScope) {
   var objectScope = objectScopeIn || item;
   QmlWeb.executionContext = componentScope;
 
-  if (metaObject.$children && metaObject.$children.length !== 0) {
-    if (item.$defaultProperty) {
-      item.$properties[item.$defaultProperty].set(metaObject.$children, QMLProperty.ReasonInit, objectScope, componentScope);
-    } else {
-      throw new Error("Cannot assign to unexistant default property");
-    }
+  var children = metaObject.$children;
+  if (children && children.length > 0) {
+    applyChildrenProperties(item, children, objectScope, componentScope);
   }
   // We purposefully set the default property AFTER using it, in order to only
   // have it applied for instanciations of this component, but not for its
@@ -2782,13 +4687,30 @@ function applyProperties(metaObject, item, objectScopeIn, componentScope) {
   }
 }
 
+function applyChildrenProperties(item, children, objectScope, componentScope) {
+  if (item.constructor === QmlWeb.QtQml_Component) {
+    if (children.length > 1) {
+      throw new Error("Components are only allowed to have a single child");
+    }
+  } else if (item.$defaultProperty) {
+    // TODO: detect based on property type, not children count?
+    var value = children.length === 1 ? children[0] : children;
+    item.$properties[item.$defaultProperty].set(value, QmlWeb.QMLProperty.ReasonInit, objectScope, componentScope);
+  } else {
+    throw new Error("Cannot assign to unexistant default property");
+  }
+}
+
 function applyProperty(item, i, value, objectScope, componentScope) {
   var QMLProperty = QmlWeb.QMLProperty;
 
   if (value instanceof QmlWeb.QMLSignalDefinition) {
-    item[i] = QmlWeb.Signal.signal(value.parameters);
-    if (item.$isComponentRoot) {
-      componentScope[i] = item[i];
+    item.$Signals[i] = QmlWeb.Signal.signal(value.parameters);
+    if (!(i in item)) {
+      item[i] = item.$Signals[i];
+      if (item.$isComponentRoot) {
+        componentScope[i] = item[i];
+      }
     }
     return true;
   }
@@ -2810,7 +4732,7 @@ function applyProperty(item, i, value, objectScope, componentScope) {
     //    someid: someid
     // 3. Alias proxy (or property proxy) to proxy prop access to selected
     //    incapsulated object. (think twice).
-    createProperty("alias", item, i);
+    createProperty("alias", item, i, { noContextOverride: true });
     item.$properties[i].componentScope = componentScope;
     item.$properties[i].componentScopeBasePath = componentScope.$basePath;
     item.$properties[i].val = value;
@@ -2833,45 +4755,41 @@ function applyProperty(item, i, value, objectScope, componentScope) {
         var obj = prop.componentScope[prop.val.objectName];
         if (!obj) {
           console.error("qtcore: target object ", prop.val.objectName, " not found for alias ", prop);
-        } else {
-          (function () {
-            var targetProp = obj.$properties[prop.val.propertyName];
-            if (!targetProp) {
-              console.error("qtcore: target property [", prop.val.objectName, "].", prop.val.propertyName, " not found for alias ", prop.name);
-            } else {
-              (function () {
-                // targetProp.changed.connect( prop.changed );
-                // it is not sufficient to connect to `changed` of source property
-                // we have to propagate own changed to it too
-                // seems the best way to do this is to make them identical?..
-                // prop.changed = targetProp.changed;
-                // obj[`${i}Changed`] = prop.changed;
-                // no. because those object might be destroyed later.
-                var loopWatchdog = false;
-                targetProp.changed.connect(item, function () {
-                  for (var _len7 = arguments.length, args = Array(_len7), _key7 = 0; _key7 < _len7; _key7++) {
-                    args[_key7] = arguments[_key7];
-                  }
-
-                  if (loopWatchdog) return;
-                  loopWatchdog = true;
-                  prop.changed.apply(item, args);
-                  loopWatchdog = false;
-                });
-                prop.changed.connect(obj, function () {
-                  for (var _len8 = arguments.length, args = Array(_len8), _key8 = 0; _key8 < _len8; _key8++) {
-                    args[_key8] = arguments[_key8];
-                  }
-
-                  if (loopWatchdog) return;
-                  loopWatchdog = true;
-                  targetProp.changed.apply(obj, args);
-                  loopWatchdog = false;
-                });
-              })();
-            }
-          })();
+          return;
         }
+        var targetProp = obj.$properties[prop.val.propertyName];
+        if (!targetProp) {
+          console.error("qtcore: target property [", prop.val.objectName, "].", prop.val.propertyName, " not found for alias ", prop.name);
+          return;
+        }
+        // targetProp.changed.connect( prop.changed );
+        // it is not sufficient to connect to `changed` of source property
+        // we have to propagate own changed to it too
+        // seems the best way to do this is to make them identical?..
+        // prop.changed = targetProp.changed;
+        // obj[`${i}Changed`] = prop.changed;
+        // no. because those object might be destroyed later.
+        var loopWatchdog = false;
+        targetProp.changed.connect(item, function () {
+          for (var _len24 = arguments.length, args = Array(_len24), _key24 = 0; _key24 < _len24; _key24++) {
+            args[_key24] = arguments[_key24];
+          }
+
+          if (loopWatchdog) return;
+          loopWatchdog = true;
+          prop.changed.apply(item, args);
+          loopWatchdog = false;
+        });
+        prop.changed.connect(obj, function () {
+          for (var _len25 = arguments.length, args = Array(_len25), _key25 = 0; _key25 < _len25; _key25++) {
+            args[_key25] = arguments[_key25];
+          }
+
+          if (loopWatchdog) return;
+          loopWatchdog = true;
+          targetProp.changed.apply(obj, args);
+          loopWatchdog = false;
+        });
       };
       QmlWeb.engine.pendingOperations.push([con, item.$properties[i]]);
     }
@@ -2894,60 +4812,36 @@ function applyProperty(item, i, value, objectScope, componentScope) {
 }
 
 function connectSignal(item, signalName, value, objectScope, componentScope) {
-  if (!item[signalName]) {
+  var signal = item.$Signals && item.$Signals[signalName] || item[signalName];
+  if (!signal) {
     console.warn("No signal called " + signalName + " found!");
     return undefined;
-  } else if (typeof item[signalName].connect !== "function") {
+  } else if (typeof signal.connect !== "function") {
     console.warn(signalName + " is not a signal!");
     return undefined;
   }
 
   if (!value.compiled) {
     var params = [];
-    for (var j in item[signalName].parameters) {
-      params.push(item[signalName].parameters[j].name);
+    for (var j in signal.parameters) {
+      params.push(signal.parameters[j].name);
     }
     // Wrap value.src in IIFE in case it includes a "return"
-    value.src = "(\n      function(" + params.join(", ") + ") {\n        QmlWeb.executionContext = __executionContext;\n        QmlWeb.engine.$oldBasePath = QmlWeb.engine.$basePath;\n        QmlWeb.engine.$basePath = \"" + componentScope.$basePath + "\";\n        try {\n          (function() {\n            " + value.src + "\n          })();\n        } finally {\n          QmlWeb.engine.$basePath = QmlWeb.engine.$oldBasePath;\n        }\n      }\n    )";
+    value.src = "(\n      function(" + params.join(", ") + ") {\n        QmlWeb.executionContext = __executionContext;\n        const bp = QmlWeb.engine.$basePath;\n        QmlWeb.engine.$basePath = \"" + componentScope.$basePath + "\";\n        try {\n          (function() {\n            " + value.src + "\n          })();\n        } finally {\n          QmlWeb.engine.$basePath = bp;\n        }\n      }\n    )";
     value.isFunction = false;
     value.compile();
   }
   // Don't pass in __basePath argument, as QMLEngine.$basePath is set in the
   // value.src, as we need it set at the time the slot is called.
   var slot = value.eval(objectScope, componentScope);
-  item[signalName].connect(item, slot);
+  signal.connect(item, slot);
   return slot;
 }
 
 QmlWeb.createProperty = createProperty;
+QmlWeb.createProperties = createProperties;
 QmlWeb.applyProperties = applyProperties;
 QmlWeb.connectSignal = connectSignal;
-
-/* @license
-
-MIT License
-
-Copyright (c) 2011 Lauri Paimen <lauri@paimen.info>
-Copyright (c) 2013 Anton Kreuzkamp <akreuzkamp@web.de>
-Copyright (c) 2016 QmlWeb contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-*/
 
 var QMLMethod = function (_QmlWeb$QMLBinding) {
   _inherits(QMLMethod, _QmlWeb$QMLBinding);
@@ -3025,10 +4919,16 @@ var QMLMetaElement = function QMLMetaElement(type, onProp) {
 
 
 function convertToEngine(tree) {
-  return convertToEngine.walk(tree);
+  var type = tree[0];
+  var walker = convertToEngine.walkers[type];
+  if (!walker) {
+    console.log("No walker for " + type);
+    return undefined;
+  }
+  return walker.apply(undefined, _toConsumableArray(tree.slice(1)));
 }
 
-function stringifyDots(elem) {
+convertToEngine.stringifyDots = function (elem) {
   var sub = elem;
   var path = [];
   while (sub[0] === "dot") {
@@ -3037,9 +4937,9 @@ function stringifyDots(elem) {
   }
   path.push(sub);
   return path.join(".");
-}
+};
 
-function applyProp(item, name, val) {
+convertToEngine.applyProp = function (item, name, val) {
   var curr = item; // output structure
   var sub = name; // input structure
   while (sub[0] === "dot") {
@@ -3050,22 +4950,22 @@ function applyProp(item, name, val) {
     sub = sub[2];
   }
   curr[sub] = val;
-}
+};
 
 convertToEngine.walkers = {
   toplevel: function toplevel(imports, statement) {
     var item = { $class: "Component" };
     item.$imports = imports;
-    item.$children = [convertToEngine.walk(statement)];
+    item.$children = [convertToEngine(statement)];
     return item;
   },
   qmlelem: function qmlelem(elem, onProp, statements) {
-    var item = new QMLMetaElement(stringifyDots(elem), onProp);
+    var item = new QMLMetaElement(convertToEngine.stringifyDots(elem), onProp);
 
     for (var i in statements) {
       var statement = statements[i];
       var name = statement[1];
-      var val = convertToEngine.walk(statement);
+      var val = convertToEngine(statement);
       switch (statement[0]) {
         case "qmldefaultprop":
           item.$defaultProperty = name;
@@ -3076,7 +4976,7 @@ convertToEngine.walkers = {
         case "qmlaliasdef":
         case "qmlmethod":
         case "qmlsignaldef":
-          applyProp(item, name, val);
+          convertToEngine.applyProp(item, name, val);
           break;
         case "qmlelem":
           item.$children.push(val);
@@ -3093,10 +4993,6 @@ convertToEngine.walkers = {
         default:
           console.log("Unknown statement", statement);
       }
-    }
-    // Make $children be either a single item or an array, if it's more than one
-    if (item.$children.length === 1) {
-      item.$children = item.$children[0];
     }
 
     return item;
@@ -3116,9 +5012,9 @@ convertToEngine.walkers = {
     for (var i in statements) {
       var statement = statements[i];
       var name = statement[1];
-      var val = convertToEngine.walk(statement);
+      var val = convertToEngine(statement);
       if (statement[0] === "qmlprop") {
-        applyProp(item, name, val);
+        convertToEngine.applyProp(item, name, val);
       }
     }
     return item;
@@ -3136,7 +5032,7 @@ convertToEngine.walkers = {
     return new QMLSignalDefinition(params);
   },
   qmldefaultprop: function qmldefaultprop(tree) {
-    return convertToEngine.walk(tree);
+    return convertToEngine(tree);
   },
   name: function name(src) {
     if (src === "true" || src === "false") {
@@ -3179,16 +5075,6 @@ convertToEngine.walkers = {
   }
 };
 
-convertToEngine.walk = function (tree) {
-  var type = tree[0];
-  var walker = convertToEngine.walkers[type];
-  if (!walker) {
-    console.log("No walker for " + type);
-    return undefined;
-  }
-  return walker.apply(type, tree.slice(1));
-};
-
 // Try to bind out tree and return static variable instead of binding
 convertToEngine.bindout = function (statement, binding) {
   // We want to process the content of the statement
@@ -3198,15 +5084,9 @@ convertToEngine.bindout = function (statement, binding) {
   var type = tree[0];
   var walker = convertToEngine.walkers[type];
   if (walker) {
-    return walker.apply(type, tree.slice(1));
+    return walker.apply(undefined, _toConsumableArray(tree.slice(1)));
   }
   return new QmlWeb.QMLBinding(binding, tree);
-};
-
-// Help logger
-convertToEngine.amIn = function (str, tree) {
-  console.log(str);
-  if (tree) console.log(JSON.stringify(tree, null, "  "));
 };
 
 function loadParser() {
@@ -3217,8 +5097,8 @@ function loadParser() {
   console.log("Loading parser...");
   var tags = document.getElementsByTagName("script");
   for (var i in tags) {
-    if (tags[i].src && tags[i].src.indexOf("/qt.") !== -1) {
-      var src = tags[i].src.replace("/qt.", "/qmlweb.parser.");
+    if (tags[i].src && tags[i].src.match(/\/(qt|qmlweb)\./)) {
+      var src = tags[i].src.replace(/\/(qt|qmlweb)\.(es201.\.)?/, "/qmlweb.parser.");
       // TODO: rewrite to async loading
       var xhr = new XMLHttpRequest();
       xhr.open("GET", src, false);
@@ -3228,8 +5108,6 @@ function loadParser() {
         throw new Error("Could not load QmlWeb parser!");
       }
       new Function(xhr.responseText)();
-      QmlWeb.parse = QmlWeb.parse;
-      QmlWeb.jsparse = QmlWeb.jsparse;
       return;
     }
   }
@@ -3282,648 +5160,480 @@ stored within the resource system from outside of the resource system, a full
 More details here: http://doc.qt.io/qt-5/qml-url.html
 
 */
+
+var QResource = function () {
+  function QResource() {
+    _classCallCheck(this, QResource);
+  }
+
+  _createClass(QResource, null, [{
+    key: "registerResource",
+    value: function registerResource(resources) {
+      var prefix = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : "";
+
+      for (var key in resources) {
+        QmlWeb.qrc["" + prefix + key] = resources[key];
+      }
+    }
+  }]);
+
+  return QResource;
+}();
+
+QmlWeb.QResource = QResource;
 QmlWeb.qrc = {};
 
-QmlWeb.registerQmlType({
-  module: "QmlWeb.Dom",
-  name: "DomElement",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    tagName: { type: "string", initialValue: "div" }
+QmlWeb.screenshot = function (div, options) {
+  var rect = div.getBoundingClientRect();
+  var offset = {
+    width: div.offsetWidth,
+    height: div.offsetHeight,
+    top: rect.top,
+    left: rect.left
+  };
+  for (var win = window; win !== window.top; win = win.parent) {
+    var rectframe = win.frameElement.getBoundingClientRect();
+    offset.top += rectframe.top;
+    offset.left += rectframe.left;
   }
-}, function () {
-  function _class(meta) {
-    _classCallCheck(this, _class);
+  var fileName = options && options.fileName || undefined;
 
-    QmlWeb.callSuper(this, meta);
-
-    var tagName = meta.object.tagName || "div";
-    this.dom = document.createElement(tagName);
-
-    // TODO: support properties, styles, perhaps changing the tagName
+  var image = void 0;
+  if (window.top.chromeScreenshot) {
+    image = document.createElement("img");
+    window.top.chromeScreenshot({ offset: offset, fileName: fileName }).then(function (base64) {
+      image.src = "data:image/png;base64," + base64;
+    });
+  } else if (window.top.callPhantom) {
+    var base64 = window.top.callPhantom("render", { offset: offset, fileName: fileName });
+    image = document.createElement("img");
+    image.src = "data:image/png;base64," + base64;
+  } else {
+    throw new Error("Screenshots are not supported on this platform");
   }
+  return image;
+};
 
-  return _class;
-}());
+QmlWeb.image2canvas = function (img) {
+  var canvas = document.createElement("canvas");
+  var ctx = canvas.getContext("2d");
+  canvas.height = img.height;
+  canvas.width = img.width;
+  ctx.drawImage(img, 0, 0);
+  return { canvas: canvas, ctx: ctx };
+};
 
-QmlWeb.registerQmlType({
-  module: "QmlWeb",
-  name: "RestModel",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    url: "string",
-    isLoading: "bool",
-    mimeType: { type: "string", initialValue: "application/json" },
-    queryMimeType: {
-      type: "string",
-      initialValue: "application/x-www-urlencoded"
+QmlWeb.image2dataUrl = function (img) {
+  var _QmlWeb$image2canvas = QmlWeb.image2canvas(img),
+      canvas = _QmlWeb$image2canvas.canvas;
+
+  return canvas.toDataURL("image/png", 1);
+};
+
+QmlWeb.image2pixels = function (img) {
+  var _QmlWeb$image2canvas2 = QmlWeb.image2canvas(img),
+      ctx = _QmlWeb$image2canvas2.ctx;
+
+  return ctx.getImageData(0, 0, img.width, img.height).data;
+};
+
+QmlWeb.imagesEqual = function (a, b) {
+  if (a.width !== b.width || a.height !== b.height) {
+    return false;
+  }
+  return QmlWeb.image2dataUrl(a) === QmlWeb.image2dataUrl(b);
+};
+
+var styleProperties = {};
+for (var property in document.createElement("div").style) {
+  styleProperties[property] = "string";
+}
+
+var QmlWeb_Dom_DomStyle = function (_QmlWeb$QObject11) {
+  _inherits(QmlWeb_Dom_DomStyle, _QmlWeb$QObject11);
+
+  function QmlWeb_Dom_DomStyle(meta) {
+    _classCallCheck(this, QmlWeb_Dom_DomStyle);
+
+    var _this20 = _possibleConstructorReturn(this, (QmlWeb_Dom_DomStyle.__proto__ || Object.getPrototypeOf(QmlWeb_Dom_DomStyle)).call(this, meta));
+
+    _this20.updated = new QmlWeb.Signal([], { obj: _this20 }).signal;
+    QmlWeb.createProperties(_this20, styleProperties);
+
+    var _loop = function _loop(propertyName) {
+      var property = _this20.$properties[propertyName];
+      property.changed.connect(_this20, function (newVal) {
+        _this20.$parent.dom.style[propertyName] = newVal;
+        _this20.updated();
+      });
+    };
+
+    for (var propertyName in _this20.$properties) {
+      _loop(propertyName);
     }
-  },
-  signals: {
-    fetched: [],
-    saved: []
-  }
-}, function () {
-  function _class2(meta) {
-    _classCallCheck(this, _class2);
-
-    QmlWeb.callSuper(this, meta);
-
-    this.attributes = this.getAttributes();
-    this.runningRequests = 0;
+    return _this20;
   }
 
-  _createClass(_class2, [{
-    key: "fetch",
-    value: function fetch() {
-      var _this5 = this;
+  return QmlWeb_Dom_DomStyle;
+}(QmlWeb.QObject);
 
-      this.$ajax({
-        method: "GET",
-        mimeType: this.mimetype,
-        success: function success(xhr) {
-          _this5.$xhrReadResponse(xhr);
-          _this5.fetched();
+QmlWeb.DomStyle = QmlWeb_Dom_DomStyle;
+QmlWeb.registerQmlType(QmlWeb_Dom_DomStyle);
+
+// Base object for all qml elements
+
+var QtQml_QtObject = function (_QmlWeb$QObject12) {
+  _inherits(QtQml_QtObject, _QmlWeb$QObject12);
+
+  function QtQml_QtObject(meta) {
+    _classCallCheck(this, QtQml_QtObject);
+
+    var _this21 = _possibleConstructorReturn(this, (QtQml_QtObject.__proto__ || Object.getPrototypeOf(QtQml_QtObject)).call(this, meta.parent));
+
+    _this21.$Signals = {};
+
+
+    _this21.$isComponentRoot = meta.isComponentRoot;
+    _this21.$context = meta.context;
+
+    // Component get own properties
+    _this21.$attributes = [];
+    for (var key in meta.object) {
+      if (!meta.object.hasOwnProperty(key) || !meta.object[key]) {
+        continue;
+      }
+      var name = meta.object[key].__proto__.constructor.name;
+      if (name === "QMLPropertyDefinition" || name === "QMLAliasDefinition") {
+        _this21.$attributes.push(key);
+      }
+    }
+
+    // Initialize properties, signals, etc.
+    var types = [];
+    var type = meta.super;
+    while (type) {
+      types.unshift(type);
+      type = Object.getPrototypeOf(type);
+    }
+    types.forEach(function (entry) {
+      if (!entry.hasOwnProperty("$qmlTypeInfo")) return;
+      var info = entry.$qmlTypeInfo || {};
+
+      Object.keys(info.enums).forEach(function (name) {
+        // TODO: not exported to the whole file scope yet
+        _this21[name] = info.enums[name];
+
+        if (!global[name]) {
+          global[name] = _this21[name]; // HACK
         }
       });
-    }
-  }, {
-    key: "remove",
-    value: function remove() {
-      var _this6 = this;
 
-      this.$ajax({
-        method: "DELETE",
-        success: function success() {
-          _this6.destroy();
-        }
-      });
-    }
-  }, {
-    key: "create",
-    value: function create() {
-      this.$sendToServer("POST");
-    }
-  }, {
-    key: "save",
-    value: function save() {
-      this.$sendToServer("PUT");
-    }
-  }, {
-    key: "$sendToServer",
-    value: function $sendToServer(method) {
-      var _this7 = this;
+      QmlWeb.createProperties(_this21, info.properties);
 
-      this.$ajax({
-        method: method,
-        mimeType: this.queryMimeType,
-        body: this.$generateBodyForPostQuery(),
-        success: function success(xhr) {
-          _this7.$xhrReadResponse(xhr);
-          _this7.saved();
-        }
+      Object.keys(info.signals).forEach(function (name) {
+        var params = info.signals[name];
+        _this21.$Signals[name] = QmlWeb.Signal.signal(params);
+        if (!(name in _this21)) _this21[name] = _this21.$Signals[name];
       });
-    }
-  }, {
-    key: "$generateBodyForPostQuery",
-    value: function $generateBodyForPostQuery() {
-      var object = {};
-      for (var i = 0; i < this.attributes.length; ++i) {
-        object[this.attributes[i]] = this.$properties[this.attributes[i]].get();
-      }
-      console.log(object);
-      switch (this.queryMimeType) {
-        case "application/json":
-        case "text/json":
-          return JSON.stringify(object);
-        case "application/x-www-urlencoded":
-          return this.$objectToUrlEncoded(object);
-      }
-      return undefined;
-    }
-  }, {
-    key: "$objectToUrlEncoded",
-    value: function $objectToUrlEncoded(object, prefix) {
-      var parts = [];
-      for (var key in object) {
-        if (object.hasOwnProperty(key)) {
-          var value = object[key];
-          if (typeof prefix !== "undefined") {
-            key = prefix + "[" + key + "]";
-          }
-          if ((typeof value === "undefined" ? "undefined" : _typeof(value)) === "object") {
-            parts.push(this.$objectToUrlEncoded(value, key));
-          } else {
-            var ekey = this.$myEncodeURIComponent(key);
-            var evalue = this.$myEncodeURIComponent(value);
-            parts.push(ekey + "=" + evalue);
-          }
-        }
-      }
-      return parts.join("&");
-    }
-  }, {
-    key: "$myEncodeURIComponent",
-    value: function $myEncodeURIComponent(str) {
-      return encodeURIComponent(str).replace(/[!'()*]/g, function (c) {
-        return "%" + c.charCodeAt(0).toString(16);
-      });
-    }
-  }, {
-    key: "$ajax",
-    value: function $ajax(options) {
-      var _this8 = this;
 
-      var xhr = new XMLHttpRequest();
-      xhr.overrideMimeType(this.mimeType);
-      xhr.onreadystatechange = function () {
-        if (xhr.readyState === XMLHttpRequest.DONE) {
-          if (xhr.status === 200) {
-            options.success(xhr);
-          } else {
-            options.failure(xhr);
-          }
-          _this8.runningRequests -= 1;
-          if (_this8.runningRequests <= 0) {
-            _this8.isLoading = false;
-          }
-        }
-      };
-      xhr.open(options.method, this.url, true);
-      if (typeof options.body !== "undefined") {
-        xhr.setRequestHeader("Content-Type", this.queryMimeType);
-        xhr.send(options.body);
-      } else {
-        xhr.send(null);
+      if (info.defaultProperty) {
+        _this21.$defaultProperty = info.defaultProperty;
       }
-      this.runningRequests += 1;
-      this.isLoading = true;
-    }
-  }, {
-    key: "$xhrReadResponse",
-    value: function $xhrReadResponse(xhr) {
-      var responseObject = void 0;
-      if (this.mimeType === "application/json" || this.mimeType === "text/json") {
-        responseObject = JSON.parse(xhr.responseText);
-      }
-      this.$updatePropertiesFromResponseObject(responseObject);
-    }
-  }, {
-    key: "$updatePropertiesFromResponseObject",
-    value: function $updatePropertiesFromResponseObject(responseObject) {
-      var QMLProperty = QmlWeb.QMLProperty;
-      for (var key in responseObject) {
-        if (responseObject.hasOwnProperty(key) && this.$hasProperty(key)) {
-          this.$properties[key].set(responseObject[key], QMLProperty.ReasonUser);
-        }
-      }
-    }
-  }, {
-    key: "$hasProperty",
-    value: function $hasProperty(name) {
-      return typeof this.$properties[name] !== "undefined";
+    });
+    meta.initialized = true;
+    return _this21;
+  }
+
+  _createClass(QtQml_QtObject, [{
+    key: "getAttributes",
+    value: function getAttributes() {
+      return this.$attributes;
     }
   }]);
 
-  return _class2;
-}());
+  return QtQml_QtObject;
+}(QmlWeb.QObject);
 
-QmlWeb.registerQmlType({
-  module: "Qt.labs.settings",
-  name: "Settings",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    category: "string"
-  }
-}, function () {
-  function _class3(meta) {
-    _classCallCheck(this, _class3);
+QtQml_QtObject.properties = {
+  data: "list"
+};
+QtQml_QtObject.defaultProperty = "data";
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQml_QtObject);
 
-    if (typeof window.localStorage === "undefined") {
-      return;
-    }
+// eslint-disable-next-line no-undef
 
-    this.Component.completed.connect(this, this.Component$onCompleted);
+var QtBluetooth_BluetoothDiscoveryModel = function (_QtQml_QtObject) {
+  _inherits(QtBluetooth_BluetoothDiscoveryModel, _QtQml_QtObject);
+
+  function QtBluetooth_BluetoothDiscoveryModel() {
+    _classCallCheck(this, QtBluetooth_BluetoothDiscoveryModel);
+
+    return _possibleConstructorReturn(this, (QtBluetooth_BluetoothDiscoveryModel.__proto__ || Object.getPrototypeOf(QtBluetooth_BluetoothDiscoveryModel)).apply(this, arguments));
   }
 
-  _createClass(_class3, [{
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      this.$loadProperties();
-      this.$initializeProperties();
-    }
-  }, {
-    key: "$getKey",
-    value: function $getKey(attrName) {
-      return this.category + "/" + attrName;
-    }
-  }, {
-    key: "$loadProperties",
-    value: function $loadProperties() {
-      var _this9 = this;
+  return QtBluetooth_BluetoothDiscoveryModel;
+}(QtQml_QtObject);
 
-      this.$attributes.forEach(function (attrName) {
-        if (!_this9.$properties[attrName]) return;
-
-        var key = _this9.$getKey(attrName);
-        _this9[attrName] = localStorage.getItem(key);
-      });
-    }
-  }, {
-    key: "$initializeProperties",
-    value: function $initializeProperties() {
-      var _this10 = this;
-
-      this.$attributes.forEach(function (attrName) {
-        if (!_this10.$properties[attrName]) return;
-
-        var emitter = _this10;
-        var signalName = attrName + "Changed";
-
-        if (_this10.$properties[attrName].type === "alias") {
-          emitter = _this10.$context[_this10.$properties[attrName].val.objectName];
-          signalName = _this10.$properties[attrName].val.propertyName + "Changed";
-        }
-
-        emitter[signalName].connect(_this10, function () {
-          localStorage.setItem(_this10.$getKey(attrName), _this10[attrName]);
-        });
-      });
-    }
-  }]);
-
-  return _class3;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtGraphicalEffects",
-  name: "FastBlur",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    radius: "real",
-    source: { type: "var", initialValue: null }
+QtBluetooth_BluetoothDiscoveryModel.enums = {
+  BluetoothDiscoveryModel: {
+    FullServiceDiscovery: 1, MinimalServiceDiscovery: 0, DeviceDiscovery: 2,
+    NoError: 0, InputOutputError: 1, PoweredOffError: 2,
+    InvalidBluetoothAdapterError: 4, UnknownError: 3
   }
-}, function () {
-  function _class4(meta) {
-    _classCallCheck(this, _class4);
+};
+QtBluetooth_BluetoothDiscoveryModel.properties = {
+  discoveryMode: { type: "enum", initialValue: 3 }, // MinimalServiceDiscovery
+  error: { type: "enum", initialValue: 0 }, // NoError
+  remoteAddress: "string",
+  running: "bool",
+  uuidFilter: "string",
+  url: "url"
+};
+QtBluetooth_BluetoothDiscoveryModel.signals = {
+  deviceDiscovered: [{ type: "string", name: "device" }],
+  serviceDiscovered: [{ type: "string", name: "device" }]
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtBluetooth_BluetoothDiscoveryModel);
 
-    this.$previousSource = null;
-    this.$filterObject = undefined;
+// eslint-disable-next-line no-undef
 
-    this.radiusChanged.connect(this, this.$onRadiusChanged);
-    this.sourceChanged.connect(this, this.$onSourceChanged);
+var QtMultimedia_Audio = function (_QtQml_QtObject2) {
+  _inherits(QtMultimedia_Audio, _QtQml_QtObject2);
+
+  function QtMultimedia_Audio() {
+    _classCallCheck(this, QtMultimedia_Audio);
+
+    return _possibleConstructorReturn(this, (QtMultimedia_Audio.__proto__ || Object.getPrototypeOf(QtMultimedia_Audio)).apply(this, arguments));
   }
 
-  _createClass(_class4, [{
-    key: "$onRadiusChanged",
-    value: function $onRadiusChanged() {
-      this.$updateEffect(this.source);
-    }
-  }, {
-    key: "$onSourceChanged",
-    value: function $onSourceChanged() {
-      this.$updateEffect(this.source);
-    }
-  }, {
-    key: "$updateFilterObject",
-    value: function $updateFilterObject() {
-      this.$filterObject = {
-        transformType: "filter",
-        operation: "blur",
-        parameters: this.radius + "px"
-      };
-    }
-  }, {
-    key: "$updateEffect",
-    value: function $updateEffect(source) {
-      console.log("updating effect");
-      if (this.$previousSource) {
-        var index = this.$previousSource.transform.indexOf(this.$filterObject);
-        this.$previousSource.transform.splice(index, 1);
-        this.$previousSource.$updateTransform();
-      }
-      if (source && source.transform) {
-        this.$updateFilterObject();
-        console.log("updating effect:", this.$filterObject, source);
-        source.transform.push(this.$filterObject);
-        source.$updateTransform();
-        this.$previousSource = source;
-      } else {
-        this.$previousSource = null;
-      }
-    }
-  }]);
-
-  return _class4;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtMobility",
-  name: "GeoLocation",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    accuracy: "double",
-    altitude: "double",
-    altitudeAccuracy: "double",
-    heading: "double",
-    latitude: "double",
-    longitude: "double",
-    speed: "double",
-    timestamp: "date",
-    label: "string"
-  }
-}, function () {
-  function _class5(meta) {
-    var _this11 = this;
-
-    _classCallCheck(this, _class5);
-
-    QmlWeb.callSuper(this, meta);
-
-    if (!navigator.geolocation) {
-      return;
-    }
-
-    navigator.geolocation.getCurrentPosition(function (pos) {
-      return _this11.$updatePosition(pos);
-    });
-    navigator.geolocation.watchPosition(function (pos) {
-      return _this11.$updatePosition(pos);
-    });
-  }
-
-  _createClass(_class5, [{
-    key: "$updatePosition",
-    value: function $updatePosition(position) {
-      this.accuracy = position.coords.accuracy;
-      this.altitude = position.coords.altitude;
-      this.altitudeAccuracy = position.coords.altitudeAccuracy;
-      this.heading = position.coords.heading;
-      this.latitude = position.coords.latitude;
-      this.longitude = position.coords.longitude;
-      this.speed = position.coords.speed;
-      this.timestamp = position.timestamp;
-    }
-  }]);
-
-  return _class5;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtMultimedia",
-  name: "Video",
-  versions: /^5\./,
-  baseClass: "QtQuick.Item",
-  enums: {
-    MediaPlayer: {
-      NoError: 0, ResourceError: 1, FormatError: 2, NetworkError: 4,
-      AccessDenied: 8, ServiceMissing: 16,
-
-      StoppedState: 0, PlayingState: 1, PausedState: 2,
-
-      NoMedia: 0, Loading: 1, Loaded: 2, Buffering: 4, Stalled: 8,
-      EndOfMedia: 16, InvalidMedia: 32, UnknownStatus: 64
-    },
-    VideoOutput: { PreserveAspectFit: 0, PreserveAspectCrop: 1, Stretch: 2 }
-  },
-  properties: {
-    source: "string",
-    duration: "int",
-    position: "int",
-    autoPlay: "bool",
-    muted: "bool",
-    volume: "real",
-    playbackRate: "real",
-    playbackState: "enum", // MediaPlayer.StoppedState
-    fillMode: "enum", // VideoOutput.PreserveAspectFit
-    status: "enum", // MediaPlayer.NoMedia
-    error: "enum" // MediaPlayer.NoError
-  },
-  signals: {
-    paused: [],
-    playing: [],
-    stopped: []
-  }
-}, function () {
-  function _class6(meta) {
-    var _this12 = this;
-
-    _classCallCheck(this, _class6);
-
-    QmlWeb.callSuper(this, meta);
-
-    this.$runningEventListener = 0;
-
-    this.impl = document.createElement("video");
-    this.impl.style.width = this.impl.style.height = "100%";
-    this.impl.style.margin = "0";
-    this.dom.appendChild(this.impl);
-
-    this.volume = this.impl.volume;
-    this.duration = this.impl.duration;
-
-    this.impl.addEventListener("play", function () {
-      _this12.playing();
-      _this12.playbackState = _this12.MediaPlayer.PlayingState;
-    });
-
-    this.impl.addEventListener("pause", function () {
-      _this12.paused();
-      _this12.playbackState = _this12.MediaPlayer.PausedState;
-    });
-
-    this.impl.addEventListener("timeupdate", function () {
-      _this12.$runningEventListener++;
-      _this12.position = _this12.impl.currentTime * 1000;
-      _this12.$runningEventListener--;
-    });
-
-    this.impl.addEventListener("ended", function () {
-      _this12.stopped();
-      _this12.playbackState = _this12.MediaPlayer.StoppedState;
-    });
-
-    this.impl.addEventListener("progress", function () {
-      if (_this12.impl.buffered.length > 0) {
-        _this12.progress = _this12.impl.buffered.end(0) / _this12.impl.duration;
-        _this12.status = _this12.progress < 1 ? _this12.MediaPlayer.Buffering : _this12.MediaPlayer.Buffered;
-      }
-    });
-
-    this.impl.addEventListener("stalled", function () {
-      _this12.status = _this12.MediaPlayer.Stalled;
-    });
-
-    this.impl.addEventListener("canplaythrough", function () {
-      _this12.status = _this12.MediaPlayer.Buffered;
-    });
-
-    this.impl.addEventListener("loadstart", function () {
-      _this12.status = _this12.MediaPlayer.Loading;
-    });
-
-    this.impl.addEventListener("durationchanged", function () {
-      _this12.duration = _this12.impl.duration;
-    });
-
-    this.impl.addEventListener("volumechanged", function () {
-      _this12.$runningEventListener++;
-      _this12.volume = _this12.impl.volume;
-      _this12.$runningEventListener--;
-    });
-
-    this.impl.addEventListener("suspend", function () {
-      _this12.error |= _this12.MediaPlayer.NetworkError;
-    });
-
-    this.impl.addEventListener("error", function () {
-      _this12.error |= _this12.MediaPlayer.ResourceError;
-    });
-
-    this.impl.addEventListener("ratechange", function () {
-      _this12.$runningEventListener++;
-      _this12.playbackRate = _this12.impl.playbackRate;
-      _this12.$runningEventListener--;
-    });
-
-    this.autoPlayChanged.connect(this, this.$onAutoPlayChanged);
-    this.sourceChanged.connect(this, this.$onSourceChanged);
-    this.positionChanged.connect(this, this.$onPositionChanged);
-    this.volumeChanged.connect(this, this.$onVolumeChanged);
-    this.playbackRateChanged.connect(this, this.$onPlaybackRateChanged);
-    this.mutedChanged.connect(this, this.$onMutedChanged);
-    this.fillModeChanged.connect(this, this.$onFillModeChanged);
-  }
-
-  _createClass(_class6, [{
-    key: "$onAutoPlayChanged",
-    value: function $onAutoPlayChanged(newVal) {
-      this.impl.autoplay = newVal;
-    }
-  }, {
-    key: "$onSourceChanged",
-    value: function $onSourceChanged(source) {
-      var parts = source.split(".");
-      var extension = parts[parts.length - 1].toLowerCase();
-      var mime = this.mimetypeFromExtension(extension);
-      this.impl.src = source;
-      if (!this.impl.canPlayType(mime)) {
-        this.error |= this.MediaPlayer.FormatError;
-      }
-    }
-  }, {
-    key: "$onPositionChanged",
-    value: function $onPositionChanged(currentTime) {
-      if (this.$runningEventListener > 0) return;
-      this.impl.currentTime = currentTime / 1000;
-    }
-  }, {
-    key: "$onVolumeChanged",
-    value: function $onVolumeChanged(volume) {
-      if (this.$runningEventListener > 0) return;
-      this.impl.volume = volume;
-    }
-  }, {
-    key: "$onPlaybackRateChanged",
-    value: function $onPlaybackRateChanged(playbackRate) {
-      if (this.$runningEventListener > 0) return;
-      this.impl.playbackRate = playbackRate;
-    }
-  }, {
-    key: "$onMutedChanged",
-    value: function $onMutedChanged(newValue) {
-      if (newValue) {
-        this.$volulmeBackup = this.impl.volume;
-        this.volume = 0;
-      } else {
-        this.volume = this.$volumeBackup;
-      }
-    }
-  }, {
-    key: "$onFillModeChanged",
-    value: function $onFillModeChanged(newValue) {
-      switch (newValue) {
-        case this.VideoOutput.Stretch:
-          this.impl.style.objectFit = "fill";
-          break;
-        case this.VideoOutput.PreserveAspectFit:
-          this.impl.style.objectFit = "";
-          break;
-        case this.VideoOutput.PreserveAspectCrop:
-          this.impl.style.objectFit = "cover";
-          break;
-      }
-    }
-  }, {
+  _createClass(QtMultimedia_Audio, [{
     key: "pause",
     value: function pause() {
-      this.impl.pause();
+      // TODO
     }
   }, {
     key: "play",
     value: function play() {
-      this.impl.play();
+      // TODO
     }
   }, {
     key: "seek",
-    value: function seek(offset) {
-      this.impl.currentTime = offset * 1000;
+    value: function seek() /* offset */{
+      // TODO
     }
   }, {
     key: "stop",
-    value: function stop() {}
+    value: function stop() {
+      // TODO
+    }
   }, {
-    key: "mimetypeFromExtension",
-    value: function mimetypeFromExtension(extension) {
-      var mimetypes = {
-        ogg: "video/ogg",
-        ogv: "video/ogg",
-        ogm: "video/ogg",
-        mp4: "video/mp4",
-        webm: "video/webm"
-      };
-      return mimetypes[extension] || "";
+    key: "supportedAudioRoles",
+    value: function supportedAudioRoles() {
+      // TODO
     }
   }]);
 
-  return _class6;
-}());
+  return QtMultimedia_Audio;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQml",
-  name: "Binding",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    target: { type: "QtObject", initialValue: null },
-    property: { type: "string", initialValue: "" },
-    value: { type: "var", initialValue: undefined },
-    when: { type: "bool", initialValue: true }
+QtMultimedia_Audio.versions = /^5\./;
+QtMultimedia_Audio.enums = {
+  Audio: {
+    Available: 0, Busy: 2, Unavailable: 1, ResourceMissing: 3,
+
+    NoError: 0, ResourceError: 1, FormatError: 2, NetworkError: 4,
+    AccessDenied: 8, ServiceMissing: 16,
+
+    StoppedState: 0, PlayingState: 1, PausedState: 2,
+
+    NoMedia: 0, Loading: 1, Loaded: 2, Buffering: 4, Stalled: 8,
+    EndOfMedia: 16, InvalidMedia: 32, UnknownStatus: 64
   }
-}, function () {
-  function _class7(meta) {
-    _classCallCheck(this, _class7);
+};
+QtMultimedia_Audio.properties = {
+  audioRole: "enum", // TODO
+  autoLoad: { type: "bool", initialValue: true },
+  autoPlay: "bool",
+  availability: "enum", // Audio.Available
+  duration: "int",
+  error: "enum", // Audio.NoError
+  errorString: "string",
+  hasAudio: "bool",
+  hasVideo: "bool",
+  loops: { type: "int", initialValue: 1 },
+  mediaObject: "var",
+  // TODO: metaData
+  muted: "bool",
+  playbackRate: { type: "real", initialValue: 1 },
+  playbackState: "enum", // Audio.StoppedState
+  playlinst: "Playlist",
+  position: "int",
+  seekable: "bool",
+  source: "url",
+  status: "enum", // Audio.NoMedia
+  volume: { type: "real", initialValue: 1 }
+};
+QtMultimedia_Audio.signals = {
+  error: [{ type: "enum", name: "error" }, { type: "string", name: "errorString" }],
+  paused: [],
+  playing: [],
+  stopped: []
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtMultimedia_Audio);
 
-    this.$property = undefined;
+// eslint-disable-next-line no-undef
 
-    this.valueChanged.connect(this, this.$onValueChanged);
-    this.targetChanged.connect(this, this.$updateBinding);
-    this.propertyChanged.connect(this, this.$updateBinding);
-    this.whenChanged.connect(this, this.$updateBinding);
+var QtMultimedia_Camera = function (_QtQml_QtObject3) {
+  _inherits(QtMultimedia_Camera, _QtQml_QtObject3);
+
+  function QtMultimedia_Camera() {
+    _classCallCheck(this, QtMultimedia_Camera);
+
+    return _possibleConstructorReturn(this, (QtMultimedia_Camera.__proto__ || Object.getPrototypeOf(QtMultimedia_Camera)).apply(this, arguments));
   }
 
-  _createClass(_class7, [{
+  return QtMultimedia_Camera;
+}(QtQml_QtObject);
+
+QtMultimedia_Camera.versions = /^5\./;
+QtMultimedia_Camera.enums = {
+  Camera: {
+    Available: 0, Busy: 2, Unavailable: 1, ResourceMissing: 3,
+
+    UnloadedState: 0, LoadedState: 1, ActiveState: 2
+  }
+};
+QtMultimedia_Camera.properties = {
+  availability: "enum", // Camera.Available
+  cameraState: { type: "enum", initialValue: 2 }, // Camera.ActiveState
+  cameraStatus: "enum", // TODO
+  captureMode: "enum", // TODO
+  deviceId: "string",
+  digitalZoom: { type: "real", initialValue: 1 },
+  displayName: "string",
+  errorCode: "enum", // TODO
+  errorString: "string",
+  lockStatus: "enum", // TODO
+  maximumDigitalZoom: "real",
+  maximumOpticalZoom: "real",
+  opticalZoom: { type: "real", initialValue: 1 },
+  orientation: "int",
+  position: "enum" // TODO
+};
+QtMultimedia_Camera.signals = {
+  error: [{ type: "enum", name: "errorCode" }, { type: "string", name: "errorString" }]
+};
+
+QmlWeb.registerQmlType(QtMultimedia_Camera);
+
+// eslint-disable-next-line no-undef
+
+var QtMultimedia_MediaPlayer = function (_QtQml_QtObject4) {
+  _inherits(QtMultimedia_MediaPlayer, _QtQml_QtObject4);
+
+  function QtMultimedia_MediaPlayer() {
+    _classCallCheck(this, QtMultimedia_MediaPlayer);
+
+    return _possibleConstructorReturn(this, (QtMultimedia_MediaPlayer.__proto__ || Object.getPrototypeOf(QtMultimedia_MediaPlayer)).apply(this, arguments));
+  }
+
+  return QtMultimedia_MediaPlayer;
+}(QtQml_QtObject);
+
+QtMultimedia_MediaPlayer.versions = /^5\./;
+QtMultimedia_MediaPlayer.enums = {
+  MediaPlayer: {
+    Available: 0, Busy: 2, Unavailable: 1, ResourceMissing: 3,
+
+    NoError: 0, ResourceError: 1, FormatError: 2, NetworkError: 4,
+    AccessDenied: 8, ServiceMissing: 16,
+
+    StoppedState: 0, PlayingState: 1, PausedState: 2,
+
+    NoMedia: 0, Loading: 1, Loaded: 2, Buffering: 4, Stalled: 8,
+    EndOfMedia: 16, InvalidMedia: 32, UnknownStatus: 64
+  }
+};
+QtMultimedia_MediaPlayer.properties = {
+  audioRole: "enum", // TODO
+  autoLoad: { type: "bool", initialValue: true },
+  autoPlay: "bool",
+  availability: "enum", // MediaPlayer.Available
+  bufferProgress: "real",
+  duration: "int",
+  error: "enum", // MediaPlayer.NoError
+  errorString: "string",
+  hasAudio: "bool",
+  hasVideo: "bool",
+  loops: "int",
+  muted: "bool",
+  playbackRate: { type: "real", initialValue: 1 },
+  playbackState: "enum", // MediaPlayer.StoppedState
+  position: "int",
+  seekable: "bool",
+  source: "url",
+  status: "enum", // MediaPlayer.NoMedia
+  volume: "real"
+};
+QtMultimedia_MediaPlayer.signals = {
+  error: [{ type: "enum", name: "error" }, { type: "string", name: "errorString" }],
+  paused: [],
+  playing: [],
+  stopped: []
+};
+
+QmlWeb.registerQmlType(QtMultimedia_MediaPlayer);
+
+// eslint-disable-next-line no-undef
+
+var QtNfc_NearField = function (_QtQml_QtObject5) {
+  _inherits(QtNfc_NearField, _QtQml_QtObject5);
+
+  function QtNfc_NearField() {
+    _classCallCheck(this, QtNfc_NearField);
+
+    return _possibleConstructorReturn(this, (QtNfc_NearField.__proto__ || Object.getPrototypeOf(QtNfc_NearField)).apply(this, arguments));
+  }
+
+  return QtNfc_NearField;
+}(QtQml_QtObject);
+
+QtNfc_NearField.properties = {
+  filter: "list",
+  messageRecords: "list",
+  orderMatch: "bool",
+  polling: "bool"
+};
+QtNfc_NearField.signals = {
+  tagFound: [],
+  tagRemoved: []
+};
+
+QmlWeb.registerQmlType(QtNfc_NearField);
+
+// eslint-disable-next-line no-undef
+
+var QtQml_Binding = function (_QtQml_QtObject6) {
+  _inherits(QtQml_Binding, _QtQml_QtObject6);
+
+  function QtQml_Binding(meta) {
+    _classCallCheck(this, QtQml_Binding);
+
+    var _this27 = _possibleConstructorReturn(this, (QtQml_Binding.__proto__ || Object.getPrototypeOf(QtQml_Binding)).call(this, meta));
+
+    _this27.$property = undefined;
+
+    _this27.valueChanged.connect(_this27, _this27.$onValueChanged);
+    _this27.targetChanged.connect(_this27, _this27.$updateBinding);
+    _this27.propertyChanged.connect(_this27, _this27.$updateBinding);
+    _this27.whenChanged.connect(_this27, _this27.$updateBinding);
+    return _this27;
+  }
+
+  _createClass(QtQml_Binding, [{
     key: "$updateBinding",
     value: function $updateBinding() {
       if (!this.when || !this.target || !this.target.hasOwnProperty(this.property) || this.value === undefined) {
@@ -3942,8 +5652,17 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class7;
-}());
+  return QtQml_Binding;
+}(QtQml_QtObject);
+
+QtQml_Binding.properties = {
+  target: { type: "QtObject", initialValue: null },
+  property: { type: "string", initialValue: "" },
+  value: { type: "var", initialValue: undefined },
+  when: { type: "bool", initialValue: true }
+};
+
+QmlWeb.registerQmlType(QtQml_Binding);
 
 var QMLContext = function () {
   function QMLContext() {
@@ -3965,51 +5684,52 @@ var QMLContext = function () {
   return QMLContext;
 }();
 
-var QMLComponent = function () {
-  function QMLComponent(meta) {
-    var _this13 = this;
+// eslint-disable-next-line no-undef
 
-    _classCallCheck(this, QMLComponent);
 
-    if (QmlWeb.constructors[meta.object.$class] === QMLComponent) {
-      this.$metaObject = meta.object.$children[0];
+var QtQml_Component = function (_QtQml_QtObject7) {
+  _inherits(QtQml_Component, _QtQml_QtObject7);
+
+  function QtQml_Component(meta) {
+    _classCallCheck(this, QtQml_Component);
+
+    var _this28 = _possibleConstructorReturn(this, (QtQml_Component.__proto__ || Object.getPrototypeOf(QtQml_Component)).call(this, meta));
+
+    if (QmlWeb.constructors[meta.object.$class] === QtQml_Component) {
+      _this28.$metaObject = meta.object.$children[0];
     } else {
-      this.$metaObject = meta.object;
+      _this28.$metaObject = meta.object;
     }
-    this.$context = meta.context;
+    _this28.$context = meta.context;
 
-    this.$jsImports = [];
+    _this28.$jsImports = [];
 
     if (meta.object.$imports instanceof Array) {
-      (function () {
-        var moduleImports = [];
-        var loadImport = function loadImport(importDesc) {
-          if (/\.js$/.test(importDesc[1])) {
-            _this13.$jsImports.push(importDesc);
-          } else {
-            moduleImports.push(importDesc);
-          }
-        };
+      var moduleImports = [];
+      var loadImport = function loadImport(importDesc) {
+        if (/\.js$/.test(importDesc[1])) {
+          _this28.$jsImports.push(importDesc);
+        } else {
+          moduleImports.push(importDesc);
+        }
+      };
 
-        for (var i = 0; i < meta.object.$imports.length; ++i) {
-          loadImport(meta.object.$imports[i]);
-        }
-        QmlWeb.loadImports(_this13, moduleImports);
-        if (_this13.$context) {
-          _this13.finalizeImports(_this13.$context);
-        }
-      })();
+      for (var i = 0; i < meta.object.$imports.length; ++i) {
+        loadImport(meta.object.$imports[i]);
+      }
+      QmlWeb.loadImports(_this28, moduleImports);
     }
 
     /* If this Component does not have any imports, it is likely one that was
      * created within another Component file. It should inherit the
      * importContextId of the Component file it was created within. */
-    if (this.importContextId === undefined) {
-      this.importContextId = meta.context.importContextId;
+    if (_this28.importContextId === undefined) {
+      _this28.importContextId = meta.context.importContextId;
     }
+    return _this28;
   }
 
-  _createClass(QMLComponent, [{
+  _createClass(QtQml_Component, [{
     key: "finalizeImports",
     value: function finalizeImports($context) {
       var engine = QmlWeb.engine;
@@ -4056,6 +5776,8 @@ var QMLComponent = function () {
         isComponentRoot: true
       });
 
+      this.finalizeImports(item.$context);
+
       Object.keys(properties).forEach(function (propname) {
         item[propname] = properties.propname;
       });
@@ -4084,6 +5806,7 @@ var QMLComponent = function () {
   }], [{
     key: "getAttachedObject",
     value: function getAttachedObject() {
+      // see QMLEngine.js for explanation how it is used.
       if (!this.$Component) {
         this.$Component = new QmlWeb.QObject(this);
         this.$Component.completed = QmlWeb.Signal.signal([]);
@@ -4095,41 +5818,33 @@ var QMLComponent = function () {
     }
   }]);
 
-  return QMLComponent;
-}();
+  return QtQml_Component;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  global: true,
-  module: "QtQml",
-  name: "Component",
-  versions: /.*/,
-  baseClass: "QtObject",
-  constructor: QMLComponent
-});
+QtQml_Component.global = true;
 
-QmlWeb.registerQmlType({
-  module: "QtQml",
-  name: "Connections",
-  versions: /.*/,
-  baseClass: "QtObject",
-  properties: {
-    target: "QtObject",
-    ignoreUnknownSignals: "bool"
-  }
-}, function () {
-  function _class8(meta) {
-    _classCallCheck(this, _class8);
+QmlWeb.registerQmlType(QtQml_Component);
 
-    QmlWeb.callSuper(this, meta);
-    this.target = this.$parent;
-    this.$connections = {};
+// eslint-disable-next-line no-undef
 
-    this.$old_target = this.target;
-    this.targetChanged.connect(this, this.$onTargetChanged);
-    this.Component.completed.connect(this, this.Component$onCompleted);
+var QtQml_Connections = function (_QtQml_QtObject8) {
+  _inherits(QtQml_Connections, _QtQml_QtObject8);
+
+  function QtQml_Connections(meta) {
+    _classCallCheck(this, QtQml_Connections);
+
+    var _this29 = _possibleConstructorReturn(this, (QtQml_Connections.__proto__ || Object.getPrototypeOf(QtQml_Connections)).call(this, meta));
+
+    _this29.target = _this29.$parent;
+    _this29.$connections = {};
+
+    _this29.$old_target = _this29.target;
+    _this29.targetChanged.connect(_this29, _this29.$onTargetChanged);
+    _this29.Component.completed.connect(_this29, _this29.Component$onCompleted);
+    return _this29;
   }
 
-  _createClass(_class8, [{
+  _createClass(QtQml_Connections, [{
     key: "$onTargetChanged",
     value: function $onTargetChanged() {
       this.$reconnectTarget();
@@ -4161,125 +5876,80 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class8;
-}());
+  return QtQml_Connections;
+}(QtQml_QtObject);
 
-// Base object for all qml elements
+QtQml_Connections.properties = {
+  target: "QtObject",
+  ignoreUnknownSignals: "bool"
+};
 
-QmlWeb.registerQmlType({
-  module: "QtQml",
-  name: "QtObject",
-  versions: /.*/
-}, function (_QmlWeb$QObject2) {
-  _inherits(_class9, _QmlWeb$QObject2);
+QmlWeb.registerQmlType(QtQml_Connections);
 
-  function _class9(meta) {
-    _classCallCheck(this, _class9);
+// eslint-disable-next-line no-undef
 
-    var _this14 = _possibleConstructorReturn(this, (_class9.__proto__ || Object.getPrototypeOf(_class9)).call(this, meta.parent));
+var QtQml_QValidator = function (_QtQml_QtObject9) {
+  _inherits(QtQml_QValidator, _QtQml_QtObject9);
 
-    _this14.$isComponentRoot = meta.isComponentRoot;
-    _this14.$context = meta.context;
+  function QtQml_QValidator() {
+    _classCallCheck(this, QtQml_QValidator);
 
-    // Component get own properties
-    _this14.$attributes = [];
-    for (var key in meta.object) {
-      if (!meta.object.hasOwnProperty(key) || !meta.object[key]) {
-        continue;
-      }
-      var name = meta.object[key].__proto__.constructor.name;
-      if (name === "QMLPropertyDefinition" || name === "QMLAliasDefinition") {
-        _this14.$attributes.push(key);
-      }
-    }
-
-    var Signal = QmlWeb.Signal;
-
-    _this14.Keys = new QmlWeb.QObject(_this14);
-    _this14.Keys.asteriskPresed = Signal.signal();
-    _this14.Keys.backPressed = Signal.signal();
-    _this14.Keys.backtabPressed = Signal.signal();
-    _this14.Keys.callPressed = Signal.signal();
-    _this14.Keys.cancelPressed = Signal.signal();
-    _this14.Keys.deletePressed = Signal.signal();
-    for (var i = 0; i < 10; ++i) {
-      _this14.Keys["digit" + i + "Pressed"] = Signal.signal();
-    }
-    _this14.Keys.escapePressed = Signal.signal();
-    _this14.Keys.flipPressed = Signal.signal();
-    _this14.Keys.hangupPressed = Signal.signal();
-    _this14.Keys.leftPressed = Signal.signal();
-    _this14.Keys.menuPressed = Signal.signal();
-    _this14.Keys.noPressed = Signal.signal();
-    _this14.Keys.pressed = Signal.signal();
-    _this14.Keys.released = Signal.signal();
-    _this14.Keys.returnPressed = Signal.signal();
-    _this14.Keys.rightPressed = Signal.signal();
-    _this14.Keys.selectPressed = Signal.signal();
-    _this14.Keys.spacePressed = Signal.signal();
-    _this14.Keys.tabPressed = Signal.signal();
-    _this14.Keys.upPressed = Signal.signal();
-    _this14.Keys.volumeDownPressed = Signal.signal();
-    _this14.Keys.volumeUpPressed = Signal.signal();
-    _this14.Keys.yesPressed = Signal.signal();
-    return _this14;
+    return _possibleConstructorReturn(this, (QtQml_QValidator.__proto__ || Object.getPrototypeOf(QtQml_QValidator)).apply(this, arguments));
   }
 
-  _createClass(_class9, [{
-    key: "getAttributes",
-    value: function getAttributes() {
-      return this.$attributes;
-    }
+  _createClass(QtQml_QValidator, [{
+    key: "fixup",
+    value: function fixup() {} // stub, does nothing
+
   }]);
 
-  return _class9;
-}(QmlWeb.QObject));
+  return QtQml_QValidator;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQml",
-  name: "Timer",
-  versions: /.*/,
-  baseClass: "QtObject",
-  properties: {
-    interval: { type: "int", initialValue: 1000 },
-    parent: { type: "QtObject", readOnly: true },
-    repeat: "bool",
-    running: "bool",
-    triggeredOnStart: "bool"
-  },
-  signals: {
-    triggered: []
+QtQml_QValidator.enums = {
+  QValidator: {
+    Invalid: 0, Intermediate: 1, Acceptable: 2
   }
-}, function () {
-  function _class10(meta) {
-    var _this15 = this;
+};
+QtQml_QValidator.properties = {
+  locale: "string"
+};
 
-    _classCallCheck(this, _class10);
+QmlWeb.registerQmlType(QtQml_QValidator);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.$properties.parent.set(this.$parent, QmlWeb.QMLProperty.ReasonInit);
+var QtQml_Timer = function (_QtQml_QtObject10) {
+  _inherits(QtQml_Timer, _QtQml_QtObject10);
+
+  function QtQml_Timer(meta) {
+    _classCallCheck(this, QtQml_Timer);
+
+    var _this31 = _possibleConstructorReturn(this, (QtQml_Timer.__proto__ || Object.getPrototypeOf(QtQml_Timer)).call(this, meta));
+
+    _this31.$properties.parent.set(_this31.$parent, QmlWeb.QMLProperty.ReasonInit);
 
     /* This ensures that if the user toggles the "running" property manually,
      * the timer will trigger. */
-    this.runningChanged.connect(this, this.$onRunningChanged);
+    _this31.runningChanged.connect(_this31, _this31.$onRunningChanged);
 
     QmlWeb.engine.$addTicker(function () {
-      return _this15.$ticker.apply(_this15, arguments);
+      return _this31.$ticker.apply(_this31, arguments);
     });
 
     QmlWeb.engine.$registerStart(function () {
-      if (_this15.running) {
-        _this15.restart();
+      if (_this31.running) {
+        _this31.restart();
       }
     });
 
     QmlWeb.engine.$registerStop(function () {
-      return _this15.stop();
+      return _this31.stop();
     });
+    return _this31;
   }
 
-  _createClass(_class10, [{
+  _createClass(QtQml_Timer, [{
     key: "start",
     value: function start() {
       this.running = true;
@@ -4333,591 +6003,191 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class10;
-}());
+  return QtQml_Timer;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "Button",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    text: "string",
-    enabled: { type: "bool", initialValue: true }
-  },
-  signals: {
-    clicked: []
-  }
-}, function () {
-  function _class11(meta) {
-    var _this16 = this;
+QtQml_Timer.properties = {
+  interval: { type: "int", initialValue: 1000 },
+  parent: { type: "QtObject", readOnly: true },
+  repeat: "bool",
+  running: "bool",
+  triggeredOnStart: "bool"
+};
+QtQml_Timer.signals = {
+  triggered: []
+};
 
-    _classCallCheck(this, _class11);
+QmlWeb.registerQmlType(QtQml_Timer);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.enabledChanged.connect(this, this.$onEnabledChanged);
+var QtQuick_Layouts_Layout = function (_QtQml_QtObject11) {
+  _inherits(QtQuick_Layouts_Layout, _QtQml_QtObject11);
 
-    var button = this.impl = document.createElement("button");
-    button.style.pointerEvents = "auto";
-    this.dom.appendChild(button);
+  function QtQuick_Layouts_Layout(meta) {
+    _classCallCheck(this, QtQuick_Layouts_Layout);
 
-    button.onclick = function () {
-      _this16.clicked();
-    };
+    var _this32 = _possibleConstructorReturn(this, (QtQuick_Layouts_Layout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_Layout)).call(this, meta));
+
+    throw new Error("Do not create objects of type Layout");
+    return _this32;
   }
 
-  _createClass(_class11, [{
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      this.implicitWidth = this.impl.offsetWidth;
-      this.implicitHeight = this.impl.offsetHeight;
-    }
-  }, {
-    key: "$onTextChanged",
-    value: function $onTextChanged(newVal) {
-      this.impl.textContent = newVal;
-      //TODO: Replace those statically sized borders
-      this.implicitWidth = this.impl.offsetWidth;
-      this.implicitHeight = this.impl.offsetHeight;
-    }
-  }, {
-    key: "$onEnabledChanged",
-    value: function $onEnabledChanged(newVal) {
-      this.impl.disabled = !newVal;
+  _createClass(QtQuick_Layouts_Layout, null, [{
+    key: "getAttachedObject",
+    value: function getAttachedObject() {
+      if (!this.$Layout) {
+        this.$Layout = new QmlWeb.QObject(this);
+        QmlWeb.createProperties(this.$Layout, {
+          alignment: { type: "enum", initialValue: null },
+          bottomMargin: { type: "real", initialValue: null },
+          column: { type: "int", initialValue: null },
+          columnSpan: { type: "int", initialValue: 1 },
+          fillHeight: { type: "bool", initialValue: null },
+          fillWidth: { type: "bool", initialValue: null },
+          leftMargin: { type: "real", initialValue: null },
+          margins: "real",
+          maximumHeight: { type: "real", initialValue: null },
+          maximumWidth: { type: "real", initialValue: null },
+          minimumHeight: { type: "real", initialValue: null },
+          minimumWidth: { type: "real", initialValue: null },
+          preferredHeight: { type: "real", initialValue: null },
+          preferredWidth: { type: "real", initialValue: null },
+          rightMargin: { type: "real", initialValue: null },
+          row: { type: "int", initialValue: null },
+          rowSpan: { type: "int", initialValue: 1 },
+          topMargin: { type: "real", initialValue: null }
+        });
+      }
+      return this.$Layout;
     }
   }]);
 
-  return _class11;
-}());
+  return QtQuick_Layouts_Layout;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "CheckBox",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    text: "string",
-    checked: "bool",
-    color: "color"
-  }
-}, function () {
-  function _class12(meta) {
-    var _this17 = this;
+QtQuick_Layouts_Layout.versions = /^1\./;
 
-    _classCallCheck(this, _class12);
+QmlWeb.registerQmlType(QtQuick_Layouts_Layout);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.impl = document.createElement("label");
-    this.impl.style.pointerEvents = "auto";
+var QtQuick_Particles_Direction = function (_QtQml_QtObject12) {
+  _inherits(QtQuick_Particles_Direction, _QtQml_QtObject12);
 
-    var checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.style.verticalAlign = "text-bottom";
-    checkbox.addEventListener("change", function () {
-      _this17.checked = checkbox.checked;
-    });
-    this.impl.appendChild(checkbox);
+  function QtQuick_Particles_Direction() {
+    _classCallCheck(this, QtQuick_Particles_Direction);
 
-    var span = document.createElement("span");
-    this.impl.appendChild(span);
-
-    this.dom.appendChild(this.impl);
-
-    var QMLFont = QmlWeb.getConstructor("QtQuick", "2.0", "Font");
-    this.font = new QMLFont(this);
-
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.colorChanged.connect(this, this.$onColorChanged);
-    this.checkedChanged.connect(this, this.$onCheckedChanged);
+    return _possibleConstructorReturn(this, (QtQuick_Particles_Direction.__proto__ || Object.getPrototypeOf(QtQuick_Particles_Direction)).apply(this, arguments));
   }
 
-  _createClass(_class12, [{
-    key: "$onTextChanged",
-    value: function $onTextChanged(newVal) {
-      this.impl.children[1].innerHTML = newVal;
-      this.implicitHeight = this.impl.offsetHeight;
-      this.implicitWidth = this.impl.offsetWidth > 0 ? this.impl.offsetWidth + 4 : 0;
+  return QtQuick_Particles_Direction;
+}(QtQml_QtObject);
+
+QtQuick_Particles_Direction.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_Particles_Direction);
+
+// eslint-disable-next-line no-undef, max-len
+
+var QtQuick_Particles_AngleDirection = function (_QtQuick_Particles_Di) {
+  _inherits(QtQuick_Particles_AngleDirection, _QtQuick_Particles_Di);
+
+  function QtQuick_Particles_AngleDirection() {
+    _classCallCheck(this, QtQuick_Particles_AngleDirection);
+
+    return _possibleConstructorReturn(this, (QtQuick_Particles_AngleDirection.__proto__ || Object.getPrototypeOf(QtQuick_Particles_AngleDirection)).apply(this, arguments));
+  }
+
+  return QtQuick_Particles_AngleDirection;
+}(QtQuick_Particles_Direction);
+
+QtQuick_Particles_AngleDirection.versions = /^2\./;
+QtQuick_Particles_AngleDirection.properties = {
+  angle: "real",
+  angleVariation: "real",
+  magnitude: "real",
+  magnitudeVariation: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Particles_AngleDirection);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Window_Screen = function (_QtQml_QtObject13) {
+  _inherits(QtQuick_Window_Screen, _QtQml_QtObject13);
+
+  function QtQuick_Window_Screen(meta) {
+    _classCallCheck(this, QtQuick_Window_Screen);
+
+    var _this35 = _possibleConstructorReturn(this, (QtQuick_Window_Screen.__proto__ || Object.getPrototypeOf(QtQuick_Window_Screen)).call(this, meta));
+
+    throw new Error("Screen can only be used via the attached property.");
+    return _this35;
+  }
+
+  _createClass(QtQuick_Window_Screen, null, [{
+    key: "getAttachedObject",
+    value: function getAttachedObject() {
+      if (!QtQuick_Window_Screen.$Screen) {
+        var screen = QtQuick_Window_Screen.$Screen = new QmlWeb.QObject();
+        // TODO: read-only
+        QmlWeb.createProperties(screen, {
+          name: "string",
+          orientation: "enum",
+          orientationUpdateMask: "enum",
+          primaryOrientation: "enum",
+          pixelDensity: "real",
+          devicePixelRatio: "real",
+          desktopAvailableHeight: "int",
+          desktopAvailableWidth: "int",
+          height: "int",
+          width: "int"
+        });
+        screen.name = window.navigator.appName;
+        screen.devicePixelRatio = window.devicePixelRatio;
+        screen.pixelDensity = window.devicePixelRatio * 96 / 25.4; // per mm
+        QtQuick_Window_Screen.$populateScreen();
+        window.addEventListener("resize", function () {
+          return QtQuick_Window_Screen.$populateScreen();
+        });
+
+        // TODO: orientation
+        var _Qt = QmlWeb.Qt;
+        screen.orientationUpdateMask = 0;
+        screen.orientation = _Qt.PrimaryOrientation;
+        screen.primaryOrientation = _Qt.PrimaryOrientation;
+      }
+      return QtQuick_Window_Screen.$Screen;
     }
   }, {
-    key: "$onColorChanged",
-    value: function $onColorChanged(newVal) {
-      this.impl.children[1].style.color = new QmlWeb.QColor(newVal);
-    }
-  }, {
-    key: "$onCheckedChanged",
-    value: function $onCheckedChanged() {
-      this.impl.children[0].checked = this.checked;
-    }
-  }, {
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      this.implicitHeight = this.impl.offsetHeight;
-      this.implicitWidth = this.impl.offsetWidth > 0 ? this.impl.offsetWidth + 4 : 0;
+    key: "$populateScreen",
+    value: function $populateScreen() {
+      var screen = QtQuick_Window_Screen.$Screen;
+      screen.desktopAvailableHeight = window.outerHeight;
+      screen.desktopAvailableWidth = window.outerWidth;
+      screen.height = window.innerHeight;
+      screen.width = window.innerWidth;
     }
   }]);
 
-  return _class12;
-}());
+  return QtQuick_Window_Screen;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "ComboBox",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    count: "int",
-    currentIndex: "int",
-    currentText: "string",
-    menu: { type: "array", initialValue: [] },
-    model: { type: "array", initialValue: [] },
-    pressed: "bool"
-  },
-  signals: {
-    accepted: [],
-    activated: [{ type: "int", name: "index" }]
-  }
-}, function () {
-  function _class13(meta) {
-    var _this18 = this;
+QmlWeb.registerQmlType(QtQuick_Window_Screen);
 
-    _classCallCheck(this, _class13);
+// eslint-disable-next-line no-undef
 
-    QmlWeb.callSuper(this, meta);
+var QtQuick_Animation = function (_QtQml_QtObject14) {
+  _inherits(QtQuick_Animation, _QtQml_QtObject14);
 
-    this.dom.style.pointerEvents = "auto";
-    this.name = "QMLComboBox";
+  function QtQuick_Animation() {
+    _classCallCheck(this, QtQuick_Animation);
 
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.modelChanged.connect(this, this.$onModelChanged);
-
-    this.dom.onclick = function () {
-      var index = _this18.dom.firstChild.selectedIndex;
-      _this18.currentIndex = index;
-      _this18.currentText = _this18.model[index];
-      _this18.accepted();
-      _this18.activated(index);
-    };
+    return _possibleConstructorReturn(this, (QtQuick_Animation.__proto__ || Object.getPrototypeOf(QtQuick_Animation)).apply(this, arguments));
   }
 
-  _createClass(_class13, [{
-    key: "find",
-    value: function find(text) {
-      return this.model.indexOf(text);
-    }
-  }, {
-    key: "selectAll",
-    value: function selectAll() {
-      // TODO
-    }
-  }, {
-    key: "textAt",
-    value: function textAt(index) {
-      return this.model[index];
-    }
-  }, {
-    key: "$updateImpl",
-    value: function $updateImpl() {
-      this.currentIndex = 0;
-      this.count = this.model.length;
-      var entries = [];
-      for (var i = 0; i < this.count; i++) {
-        var elt = this.model[i];
-        //if (elt instanceof Array) { // TODO - optgroups? update model !
-        //    var count_i = elt.length;
-        //    for (var j = 0; j < count_i; j++)
-        //        html += "<option>" + elt[j] + "</option>";
-        //}
-        //else
-        entries.push("<option>" + elt + "</option>");
-      }
-      // TODO: remove innerHTML, port to DOM
-      this.dom.innerHTML = "<select>" + entries.join("") + "</select>";
-      this.impl = this.dom.firstChild;
-    }
-  }, {
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      this.$updateImpl();
-      this.implicitWidth = this.impl.offsetWidth;
-      this.implicitHeight = this.impl.offsetHeight;
-    }
-  }, {
-    key: "$onModelChanged",
-    value: function $onModelChanged() {
-      this.$updateImpl();
-    }
-  }]);
-
-  return _class13;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "ScrollView",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    contentItem: "Item",
-    flickableItem: "Item", // TODO  0) implement it  1) make it read-only
-    viewport: "Item", // TODO
-    frameVisible: "bool",
-    highlightOnFocus: "bool", // TODO test
-    verticalScrollBarPolicy: "enum",
-    horizontalScrollBarPolicy: "enum",
-    style: "Component" // TODO
-  },
-  defaultProperty: "contentItem"
-}, function () {
-  function _class14(meta) {
-    _classCallCheck(this, _class14);
-
-    QmlWeb.callSuper(this, meta);
-
-    this.css.pointerEvents = "auto";
-    this.setupFocusOnDom(this.dom);
-
-    this.contentItemChanged.connect(this, this.$onContentItemChanged);
-    this.flickableItemChanged.connect(this, this.$onFlickableItemChanged);
-    this.viewportChanged.connect(this, this.$onViewportChanged);
-    this.frameVisibleChanged.connect(this, this.$onFrameVisibleChanged);
-    this.highlightOnFocusChanged.connect(this, this.$onHighlightOnFocusChanged);
-    this.horizontalScrollBarPolicyChanged.connect(this, this.$onHorizontalScrollBarPolicyChanged);
-    this.verticalScrollBarPolicyChanged.connect(this, this.$onVerticalScrollBarPolicyChanged);
-    this.styleChanged.connect(this, this.$onStyleChanged);
-    this.childrenChanged.connect(this, this.$onChildrenChanged);
-    this.focusChanged.connect(this, this.$onFocusChanged);
-
-    this.width = this.implicitWidth = 240; // default QML ScrollView width
-    this.height = this.implicitHeight = 150; // default QML ScrollView height
-    this.width = this.implicitWidth;
-    this.height = this.implicitHeight;
-
-    var Qt = QmlWeb.Qt;
-    this.contentItem = undefined;
-    this.flickableItem = undefined;
-    this.viewport = undefined;
-    this.frameVisible = false;
-    this.highlightOnFocus = false;
-    this.verticalScrollBarPolicy = Qt.ScrollBarAsNeeded;
-    this.horizontalScrollBarPolicy = Qt.ScrollBarAsNeeded;
-    this.style = undefined;
-  }
-
-  _createClass(_class14, [{
-    key: "$onContentItemChanged",
-    value: function $onContentItemChanged(newItem) {
-      if ((typeof newItem === "undefined" ? "undefined" : _typeof(newItem)) !== undefined) {
-        newItem.parent = this;
-      }
-    }
-  }, {
-    key: "$onFlickableItemChanged",
-    value: function $onFlickableItemChanged() {}
-  }, {
-    key: "$onHighlightOnFocusChanged",
-    value: function $onHighlightOnFocusChanged() {}
-  }, {
-    key: "$onViewportChanged",
-    value: function $onViewportChanged() {}
-  }, {
-    key: "$onFocusChanged",
-    value: function $onFocusChanged(focus) {
-      this.css.outline = this.highlight && focus ? "outline: lightblue solid 2px;" : "";
-    }
-  }, {
-    key: "$onFrameVisibleChanged",
-    value: function $onFrameVisibleChanged(visible) {
-      this.css.border = visible ? "1px solid gray" : "hidden";
-    }
-  }, {
-    key: "$onHorizontalScrollBarPolicyChanged",
-    value: function $onHorizontalScrollBarPolicyChanged(newPolicy) {
-      this.css.overflowX = this.$scrollBarPolicyToCssOverflow(newPolicy);
-    }
-  }, {
-    key: "$onVerticalScrollBarPolicyChanged",
-    value: function $onVerticalScrollBarPolicyChanged(newPolicy) {
-      this.css.overflowY = this.$scrollBarPolicyToCssOverflow(newPolicy);
-    }
-  }, {
-    key: "$onStyleChanged",
-    value: function $onStyleChanged() {}
-  }, {
-    key: "$onChildrenChanged",
-    value: function $onChildrenChanged() {
-      if (typeof this.contentItem === "undefined" && this.children.length === 1) {
-        this.contentItem = this.children[0];
-      }
-    }
-  }, {
-    key: "$scrollBarPolicyToCssOverflow",
-    value: function $scrollBarPolicyToCssOverflow(policy) {
-      var Qt = QmlWeb.Qt;
-      switch (policy) {
-        case Qt.ScrollBarAsNeeded:
-          return "auto";
-        case Qt.ScrollBarAlwaysOff:
-          return "hidden";
-        case Qt.ScrollBarAlwaysOn:
-          return "scroll";
-      }
-      return "auto";
-    }
-  }]);
-
-  return _class14;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "TextArea",
-  versions: /.*/,
-  baseClass: "QtQuick.TextEdit"
-}, function () {
-  function _class15(meta) {
-    _classCallCheck(this, _class15);
-
-    QmlWeb.callSuper(this, meta);
-    var textarea = this.impl;
-    textarea.style.padding = "5px";
-    textarea.style.borderWidth = "1px";
-    textarea.style.backgroundColor = "#fff";
-  }
-
-  return _class15;
-}());
-
-/**
- *
- * TextField is used to accept a line of text input.
- * Input constraints can be placed on a TextField item
- * (for example, through a validator or inputMask).
- * Setting echoMode to an appropriate value enables TextField
- * to be used for a password input field.
- *
- * Valid entries for echoMode and alignment are defined in TextInput.
- *
- */
-
-QmlWeb.registerQmlType({
-  module: "QtQuick.Controls",
-  name: "TextField",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  enums: {
-    TextInput: { Normal: 0, Password: 1, NoEcho: 2, PasswordEchoOnEdit: 3 }
-  },
-  properties: {
-    text: "string",
-    maximumLength: { type: "int", initialValue: -1 },
-    readOnly: "bool",
-    validator: "var",
-    echoMode: "enum" // TextInput.Normal
-  },
-  signals: {
-    accepted: []
-  }
-}, function () {
-  function _class16(meta) {
-    var _this19 = this;
-
-    _classCallCheck(this, _class16);
-
-    QmlWeb.callSuper(this, meta);
-
-    var QMLFont = QmlWeb.getConstructor("QtQuick", "2.0", "Font");
-    this.font = new QMLFont(this);
-
-    var input = this.impl = document.createElement("input");
-    input.type = "text";
-    input.disabled = true;
-    input.style.pointerEvents = "auto";
-    input.style.margin = "0";
-    input.style.width = "100%";
-    this.dom.appendChild(input);
-    this.setupFocusOnDom(input);
-    input.disabled = false;
-
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.echoModeChanged.connect(this, this.$onEchoModeChanged);
-    this.maximumLengthChanged.connect(this, this.$onMaximumLengthChanged);
-    this.readOnlyChanged.connect(this, this.$onReadOnlyChanged);
-    this.Keys.pressed.connect(this, this.Keys$onPressed);
-
-    this.impl.addEventListener("input", function () {
-      return _this19.$updateValue();
-    });
-  }
-
-  _createClass(_class16, [{
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      this.implicitWidth = this.impl.offsetWidth;
-      this.implicitHeight = this.impl.offsetHeight;
-    }
-  }, {
-    key: "$onTextChanged",
-    value: function $onTextChanged(newVal) {
-      // See TextInput for comments
-      if (this.impl.value !== newVal) {
-        this.impl.value = newVal;
-      }
-    }
-  }, {
-    key: "$onEchoModeChanged",
-    value: function $onEchoModeChanged(newVal) {
-      var TextInput = this.TextInput;
-      var input = this.impl;
-      switch (newVal) {
-        case TextInput.Normal:
-          input.type = "text";
-          break;
-        case TextInput.Password:
-          input.type = "password";
-          break;
-        case TextInput.NoEcho:
-          // Not supported, use password, that's nearest
-          input.type = "password";
-          break;
-        case TextInput.PasswordEchoOnEdit:
-          // Not supported, use password, that's nearest
-          input.type = "password";
-          break;
-      }
-    }
-  }, {
-    key: "$onMaximumLengthChanged",
-    value: function $onMaximumLengthChanged(newVal) {
-      this.impl.maxLength = newVal < 0 ? null : newVal;
-    }
-  }, {
-    key: "$onReadOnlyChanged",
-    value: function $onReadOnlyChanged(newVal) {
-      this.impl.disabled = newVal;
-    }
-  }, {
-    key: "Keys$onPressed",
-    value: function Keys$onPressed(e) {
-      var Qt = QmlWeb.Qt;
-      var submit = e.key === Qt.Key_Return || e.key === Qt.Key_Enter;
-      if (submit && this.$testValidator()) {
-        this.accepted();
-        e.accepted = true;
-      }
-    }
-  }, {
-    key: "$testValidator",
-    value: function $testValidator() {
-      if (this.validator) {
-        return this.validator.validate(this.text);
-      }
-      return true;
-    }
-  }, {
-    key: "$updateValue",
-    value: function $updateValue() {
-      if (this.text !== this.impl.value) {
-        this.$canEditReadOnlyProperties = true;
-        this.text = this.impl.value;
-        this.$canEditReadOnlyProperties = false;
-      }
-    }
-  }]);
-
-  return _class16;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick.Window",
-  name: "Screen",
-  versions: /.*/,
-  baseClass: "QtQuick.Item",
-  properties: {
-    name: "string",
-    orientation: "enum",
-    orientationUpdateMask: "enum",
-    primaryOrientation: "enum",
-    pixelDensity: "real",
-    devicePixelRatio: "real",
-    desktopAvailableHeight: "int",
-    desktopAvailableWidth: "int",
-    height: "int",
-    width: "int"
-  }
-}, function () {
-  function _class17(meta) {
-    _classCallCheck(this, _class17);
-
-    QmlWeb.callSuper(this, meta);
-
-    // TODO: rewrite as an attached object and forbid constructing
-    this.Component.completed.connect(this, this.Component$onCompleted);
-  }
-
-  _createClass(_class17, [{
-    key: "Component$onCompleted",
-    value: function Component$onCompleted() {
-      var Qt = QmlWeb.Qt;
-      this.desktopAvailableHeight = window.outerHeight;
-      this.desktopAvailableWidth = window.outerWidth;
-      this.devicePixelRatio = window.devicePixelRatio;
-      this.height = window.innerHeight;
-      this.name = this.name;
-      this.orientation = Qt.PrimaryOrientation;
-      this.orientationUpdateMask = 0;
-      this.pixelDensity = 100.0; // TODO
-      this.primaryOrientation = Qt.PrimaryOrientation;
-      this.width = window.innerWidth;
-    }
-  }]);
-
-  return _class17;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "AnimatedImage",
-  versions: /.*/,
-  baseClass: "Image"
-}, function () {
-  function _class18(meta) {
-    _classCallCheck(this, _class18);
-
-    QmlWeb.callSuper(this, meta);
-  }
-
-  return _class18;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Animation",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  enums: {
-    Animation: { Infinite: -1 },
-    Easing: QmlWeb.Easing
-  },
-  properties: {
-    alwaysRunToEnd: "bool",
-    loops: { type: "int", initialValue: 1 },
-    paused: "bool",
-    running: "bool"
-  }
-}, function () {
-  function _class19(meta) {
-    _classCallCheck(this, _class19);
-
-    QmlWeb.callSuper(this, meta);
-  }
-
-  _createClass(_class19, [{
+  _createClass(QtQuick_Animation, [{
     key: "restart",
     value: function restart() {
       this.stop();
@@ -4927,11 +6197,13 @@ QmlWeb.registerQmlType({
     key: "start",
     value: function start() {
       this.running = true;
+      this.$Signals.started();
     }
   }, {
     key: "stop",
     value: function stop() {
       this.running = false;
+      this.$Signals.stopped();
     }
   }, {
     key: "pause",
@@ -4951,31 +6223,79 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class19;
-}());
+  return QtQuick_Animation;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Behavior",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    animation: "Animation",
-    enabled: { type: "bool", initialValue: true }
-  },
-  defaultProperty: "animation"
-}, function () {
-  function _class20(meta) {
-    _classCallCheck(this, _class20);
+QtQuick_Animation.enums = {
+  Animation: { Infinite: -1 },
+  Easing: QmlWeb.Easing
+};
+QtQuick_Animation.properties = {
+  alwaysRunToEnd: "bool",
+  loops: { type: "int", initialValue: 1 },
+  paused: "bool",
+  running: "bool"
+};
+QtQuick_Animation.signals = {
+  finished: [],
+  started: [],
+  stopped: []
+};
 
-    QmlWeb.callSuper(this, meta);
-    this.$on = meta.object.$on;
+QmlWeb.registerQmlType(QtQuick_Animation);
 
-    this.animationChanged.connect(this, this.$onAnimationChanged);
-    this.enabledChanged.connect(this, this.$onEnabledChanged);
+// eslint-disable-next-line no-undef
+
+var QtQuick_Animator = function (_QtQuick_Animation) {
+  _inherits(QtQuick_Animator, _QtQuick_Animation);
+
+  function QtQuick_Animator(meta) {
+    _classCallCheck(this, QtQuick_Animator);
+
+    var _this37 = _possibleConstructorReturn(this, (QtQuick_Animator.__proto__ || Object.getPrototypeOf(QtQuick_Animator)).call(this, meta));
+
+    _this37.easing = new QmlWeb.QObject(_this37);
+    QmlWeb.createProperties(_this37.easing, {
+      type: { type: "enum", initialValue: _this37.Easing.Linear },
+      amplitude: { type: "real", initialValue: 1 },
+      overshoot: { type: "real", initialValue: 1.70158 },
+      period: { type: "real", initialValue: 0.3 },
+      bezierCurve: "list"
+    });
+    return _this37;
   }
 
-  _createClass(_class20, [{
+  return QtQuick_Animator;
+}(QtQuick_Animation);
+
+QtQuick_Animator.versions = /^2\./;
+QtQuick_Animator.properties = {
+  duration: { type: "int", initialValue: 250 },
+  from: "real",
+  target: "Item",
+  to: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Animator);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Behavior = function (_QtQml_QtObject15) {
+  _inherits(QtQuick_Behavior, _QtQml_QtObject15);
+
+  function QtQuick_Behavior(meta) {
+    _classCallCheck(this, QtQuick_Behavior);
+
+    var _this38 = _possibleConstructorReturn(this, (QtQuick_Behavior.__proto__ || Object.getPrototypeOf(QtQuick_Behavior)).call(this, meta));
+
+    _this38.$on = meta.object.$on;
+
+    _this38.animationChanged.connect(_this38, _this38.$onAnimationChanged);
+    _this38.enabledChanged.connect(_this38, _this38.$onEnabledChanged);
+    return _this38;
+  }
+
+  _createClass(QtQuick_Behavior, [{
     key: "$onAnimationChanged",
     value: function $onAnimationChanged(newVal) {
       newVal.target = this.$parent;
@@ -4989,278 +6309,33 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class20;
-}());
+  return QtQuick_Behavior;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "BorderImage",
-  versions: /.*/,
-  baseClass: "Item",
-  enums: {
-    BorderImage: {
-      Stretch: "stretch", Repeat: "repeat", Round: "round",
-      Null: 1, Ready: 2, Loading: 3, Error: 4
-    }
-  },
-  properties: {
-    source: "url",
-    smooth: { type: "bool", initialValue: true },
-    // BorderImage.Stretch
-    horizontalTileMode: { type: "enum", initialValue: "stretch" },
-    // BorderImage.Stretch
-    verticalTileMode: { type: "enum", initialValue: "stretch" },
-    progress: "real",
-    status: { type: "enum", initialValue: 1 } // BorderImage.Null
-  }
-}, function () {
-  function _class21(meta) {
-    var _this20 = this;
+QtQuick_Behavior.properties = {
+  animation: "Animation",
+  enabled: { type: "bool", initialValue: true }
+};
+QtQuick_Behavior.defaultProperty = "animation";
 
-    _classCallCheck(this, _class21);
+QmlWeb.registerQmlType(QtQuick_Behavior);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    var createProperty = QmlWeb.createProperty;
-    this.border = new QmlWeb.QObject(this);
-    createProperty("int", this.border, "left");
-    createProperty("int", this.border, "right");
-    createProperty("int", this.border, "top");
-    createProperty("int", this.border, "bottom");
+var QtQuick_DoubleValidator = function (_QtQml_QValidator) {
+  _inherits(QtQuick_DoubleValidator, _QtQml_QValidator);
 
-    var bg = this.impl = document.createElement("div");
-    bg.style.pointerEvents = "none";
-    bg.style.height = "100%";
-    bg.style.boxSizing = "border-box";
-    this.dom.appendChild(bg);
+  function QtQuick_DoubleValidator(meta) {
+    _classCallCheck(this, QtQuick_DoubleValidator);
 
-    this.$img = new Image();
-    this.$img.addEventListener("load", function () {
-      _this20.progress = 1;
-      _this20.status = _this20.BorderImage.Ready;
-    });
-    this.$img.addEventListener("error", function () {
-      _this20.status = _this20.BorderImage.Error;
-    });
+    var _this39 = _possibleConstructorReturn(this, (QtQuick_DoubleValidator.__proto__ || Object.getPrototypeOf(QtQuick_DoubleValidator)).call(this, meta));
 
-    this.sourceChanged.connect(this, this.$onSourceChanged);
-    this.border.leftChanged.connect(this, this.$updateBorder);
-    this.border.rightChanged.connect(this, this.$updateBorder);
-    this.border.topChanged.connect(this, this.$updateBorder);
-    this.border.bottomChanged.connect(this, this.$updateBorder);
-    this.horizontalTileModeChanged.connect(this, this.$updateBorder);
-    this.verticalTileModeChanged.connect(this, this.$updateBorder);
-    this.smoothChanged.connect(this, this.$onSmoothChanged);
+    _this39.$standardRegExp = /^(-|\+)?\s*[0-9]+(\.[0-9]+)?$/;
+    _this39.$scientificRegExp = /^(-|\+)?\s*[0-9]+(\.[0-9]+)?(E(-|\+)?[0-9]+)?$/;
+    return _this39;
   }
 
-  _createClass(_class21, [{
-    key: "$onSourceChanged",
-    value: function $onSourceChanged(source) {
-      this.progress = 0;
-      this.status = this.BorderImage.Loading;
-      var style = this.impl.style;
-      var imageURL = QmlWeb.engine.$resolveImageURL(source);
-      style.OBorderImageSource = "url(\"" + imageURL + "\")";
-      style.borderImageSource = "url(\"" + imageURL + "\")";
-      this.$img.src = imageURL;
-      if (this.$img.complete) {
-        this.progress = 1;
-        this.status = this.BorderImage.Ready;
-      }
-    }
-  }, {
-    key: "$updateBorder",
-    value: function $updateBorder() {
-      var style = this.impl.style;
-      var _border = this.border,
-          right = _border.right,
-          left = _border.left,
-          top = _border.top,
-          bottom = _border.bottom;
-
-      var slice = top + " " + right + " " + bottom + " " + left + " fill";
-      var width = top + "px " + right + "px " + bottom + "px " + left + "px";
-      var repeat = this.horizontalTileMode + " " + this.verticalTileMode;
-      style.OBorderImageSlice = slice;
-      style.OBorderImageRepeat = repeat;
-      style.OBorderImageWidth = width;
-      style.borderImageSlice = slice;
-      style.borderImageRepeat = repeat;
-      style.borderImageWidth = width;
-    }
-  }, {
-    key: "$onSmoothChanged",
-    value: function $onSmoothChanged(val) {
-      var style = this.impl.style;
-      if (val) {
-        style.imageRendering = "auto";
-      } else {
-        style.imageRendering = "-webkit-optimize-contrast";
-        style.imageRendering = "-moz-crisp-edges";
-        style.imageRendering = "crisp-edges";
-        style.imageRendering = "pixelated";
-      }
-    }
-  }]);
-
-  return _class21;
-}());
-
-// TODO
-// Currently only a skeleton implementation
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Canvas",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    available: { type: "bool", initialValue: true },
-    canvasSize: { type: "var", initialValue: [0, 0] },
-    canvasWindow: { type: "var", initialValue: [0, 0, 0, 0] },
-    context: { type: "var", initialValue: {} },
-    contextType: { type: "string", initialValue: "contextType" },
-    renderStrategy: "enum",
-    renderTarget: "enum",
-    tileSize: { type: "var", initialValue: [0, 0] }
-  },
-  signals: {
-    imageLoaded: [],
-    paint: [{ type: "var", name: "region" }],
-    painted: []
-  }
-}, function () {
-  function _class22(meta) {
-    _classCallCheck(this, _class22);
-
-    QmlWeb.callSuper(this, meta);
-  }
-
-  _createClass(_class22, [{
-    key: "cancelRequestAnimationFrame",
-    value: function cancelRequestAnimationFrame() /*handle*/{
-      return false;
-    }
-  }, {
-    key: "getContext",
-    value: function getContext() /*context_id, ...args*/{
-      return {};
-    }
-  }, {
-    key: "isImageError",
-    value: function isImageError() /*image*/{
-      return true;
-    }
-  }, {
-    key: "isImageLoaded",
-    value: function isImageLoaded() /*image*/{
-      return false;
-    }
-  }, {
-    key: "isImageLoading",
-    value: function isImageLoading() /*image*/{
-      return false;
-    }
-  }, {
-    key: "loadImage",
-    value: function loadImage(image) {
-      //loadImageAsync(image);
-      if (this.isImageLoaded(image)) {
-        this.imageLoaded();
-      }
-    }
-  }, {
-    key: "markDirty",
-    value: function markDirty(area) {
-      // if dirty
-      this.paint(area);
-    }
-  }, {
-    key: "requestAnimationFrame",
-    value: function requestAnimationFrame() /*callback*/{
-      return 0;
-    }
-  }, {
-    key: "requestPaint",
-    value: function requestPaint() {}
-  }, {
-    key: "save",
-    value: function save() /*file_name*/{
-      return false;
-    }
-  }, {
-    key: "toDataURL",
-    value: function toDataURL() /*mime_type*/{
-      return "";
-    }
-  }, {
-    key: "unloadImage",
-    value: function unloadImage() /*image*/{}
-  }]);
-
-  return _class22;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Column",
-  versions: /.*/,
-  baseClass: "Positioner"
-}, function () {
-  function _class23(meta) {
-    _classCallCheck(this, _class23);
-
-    QmlWeb.callSuper(this, meta);
-  }
-
-  _createClass(_class23, [{
-    key: "layoutChildren",
-    value: function layoutChildren() {
-      var curPos = 0;
-      var maxWidth = 0;
-      for (var i = 0; i < this.children.length; i++) {
-        var child = this.children[i];
-        if (!child.visible || !child.width || !child.height) {
-          continue;
-        }
-        maxWidth = child.width > maxWidth ? child.width : maxWidth;
-        child.y = curPos;
-        curPos += child.height + this.spacing;
-      }
-      this.implicitWidth = maxWidth;
-      this.implicitHeight = curPos - this.spacing;
-      // We want no spacing at the bottom side
-    }
-  }]);
-
-  return _class23;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "DoubleValidator",
-  versions: /.*/,
-  baseClass: "Item",
-  enums: {
-    DoubleValidator: { StandardNotation: 1, ScientificNotation: 2 }
-  },
-  properties: {
-    bottom: { type: "real", initialValue: -Infinity },
-    top: { type: "real", initialValue: Infinity },
-    decimals: { type: "int", initialValue: 1000 },
-    // DoubleValidator.ScientificNotation
-    notation: { type: "enum", initialValue: 2 }
-  }
-}, function () {
-  function _class24(meta) {
-    _classCallCheck(this, _class24);
-
-    QmlWeb.callSuper(this, meta);
-    this.$standardRegExp = /^(-|\+)?\s*[0-9]+(\.[0-9]+)?$/;
-    this.$scientificRegExp = /^(-|\+)?\s*[0-9]+(\.[0-9]+)?(E(-|\+)?[0-9]+)?$/;
-  }
-
-  _createClass(_class24, [{
+  _createClass(QtQuick_DoubleValidator, [{
     key: "getRegExpForNotation",
     value: function getRegExpForNotation(notation) {
       switch (notation) {
@@ -5289,298 +6364,39 @@ QmlWeb.registerQmlType({
         return false;
       }
       var value = parseFloat(string);
-      return this.bottom <= value && this.top >= value && this.$getDecimalsForNumber(value) <= this.decimals;
+      var acceptable = this.bottom <= value && this.top >= value && this.$getDecimalsForNumber(value) <= this.decimals;
+      return acceptable ? this.QValidator.Acceptable : this.QValidator.Invalid;
     }
   }]);
 
-  return _class24;
-}());
+  return QtQuick_DoubleValidator;
+}(QtQml_QValidator);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Flow",
-  versions: /.*/,
-  baseClass: "Positioner",
-  enums: {
-    Flow: { LeftToRight: 0, TopToBottom: 1 }
-  },
-  properties: {
-    flow: "enum", // Flow.LeftToRight
-    layoutDirection: "enum" // Flow.LeftToRight
-  }
-}, function () {
-  function _class25(meta) {
-    _classCallCheck(this, _class25);
-
-    QmlWeb.callSuper(this, meta);
-
-    this.flowChanged.connect(this, this.layoutChildren);
-    this.layoutDirectionChanged.connect(this, this.layoutChildren);
-    this.widthChanged.connect(this, this.layoutChildren);
-    this.heightChanged.connect(this, this.layoutChildren);
-    this.layoutChildren();
-  }
-
-  _createClass(_class25, [{
-    key: "layoutChildren",
-    value: function layoutChildren() {
-      if (this.flow === undefined) {
-        // Flow has not been fully initialized yet
-        return;
-      }
-
-      var curHPos = 0;
-      var curVPos = 0;
-      var rowSize = 0;
-      for (var i = 0; i < this.children.length; i++) {
-        var child = this.children[i];
-        if (!child.visible || !child.width || !child.height) {
-          continue;
-        }
-
-        if (this.flow === this.Flow.LeftToRight) {
-          if (!this.$isUsingImplicitWidth && curHPos + child.width > this.width) {
-            curHPos = 0;
-            curVPos += rowSize + this.spacing;
-            rowSize = 0;
-          }
-          rowSize = child.height > rowSize ? child.height : rowSize;
-          child.x = this.layoutDirection === this.Flow.TopToBottom ? this.width - curHPos - child.width : curHPos;
-          child.y = curVPos;
-          curHPos += child.width + this.spacing;
-        } else {
-          // Flow.TopToBottom
-          if (!this.$isUsingImplicitHeight && curVPos + child.height > this.height) {
-            curVPos = 0;
-            curHPos += rowSize + this.spacing;
-            rowSize = 0;
-          }
-          rowSize = child.width > rowSize ? child.width : rowSize;
-          child.x = this.layoutDirection === this.Flow.TopToBottom ? this.width - curHPos - child.width : curHPos;
-          child.y = curVPos;
-          curVPos += child.height + this.spacing;
-        }
-      }
-
-      if (this.flow === this.Flow.LeftToRight) {
-        this.implicitWidth = curHPos - this.spacing;
-        this.implicitHeight = curVPos + rowSize;
-      } else {
-        // Flow.TopToBottom
-        this.implicitWidth = curHPos + rowSize;
-        this.implicitHeight = curVPos - this.spacing;
-      }
-    }
-  }]);
-
-  return _class25;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Font",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject"
-}, function (_QmlWeb$QObject3) {
-  _inherits(_class26, _QmlWeb$QObject3);
-
-  function _class26(parent) {
-    _classCallCheck(this, _class26);
-
-    // TODO: callSuper support?
-    var _this21 = _possibleConstructorReturn(this, (_class26.__proto__ || Object.getPrototypeOf(_class26)).call(this, parent));
-
-    _this21.Font = global.Font; // TODO: make a sane enum
-
-    var Font = _this21.Font;
-    var createProperty = QmlWeb.createProperty;
-
-    createProperty("bool", _this21, "bold");
-    createProperty("enum", _this21, "capitalization", { initialValue: Font.MixedCase });
-    createProperty("string", _this21, "family", { initialValue: "sans-serif" });
-    createProperty("bool", _this21, "italic");
-    createProperty("real", _this21, "letterSpacing");
-    createProperty("int", _this21, "pixelSize", { initialValue: 13 });
-    createProperty("real", _this21, "pointSize", { initialValue: 10 });
-    createProperty("bool", _this21, "strikeout");
-    createProperty("bool", _this21, "underline");
-    createProperty("enum", _this21, "weight", { initialValue: Font.Normal });
-    createProperty("real", _this21, "wordSpacing");
-
-    _this21.$sizeLock = false;
-
-    _this21.boldChanged.connect(_this21, _this21.$onBoldChanged);
-    _this21.capitalizationChanged.connect(_this21, _this21.$onCapitalizationChanged);
-    _this21.familyChanged.connect(_this21, _this21.$onFamilyChanged);
-    _this21.italicChanged.connect(_this21, _this21.$onItalicChanged);
-    _this21.letterSpacingChanged.connect(_this21, _this21.$onLetterSpacingChanged);
-    _this21.pixelSizeChanged.connect(_this21, _this21.$onPixelSizeChanged);
-    _this21.pointSizeChanged.connect(_this21, _this21.$onPointSizeChanged);
-    _this21.strikeoutChanged.connect(_this21, _this21.$onStrikeoutChanged);
-    _this21.underlineChanged.connect(_this21, _this21.$onUnderlineChanged);
-    _this21.weightChanged.connect(_this21, _this21.$onWidthChanged);
-    _this21.wordSpacingChanged.connect(_this21, _this21.$onWordSpacingChanged);
-    return _this21;
-  }
-
-  _createClass(_class26, [{
-    key: "$onBoldChanged",
-    value: function $onBoldChanged(newVal) {
-      var Font = this.Font;
-      this.weight = newVal ? Font.Bold : Font.Normal;
-    }
-  }, {
-    key: "$onCapitalizationChanged",
-    value: function $onCapitalizationChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.fontVariant = newVal === this.Font.SmallCaps ? "small-caps" : "none";
-      style.textTransform = this.$capitalizationToTextTransform(newVal);
-    }
-  }, {
-    key: "$onFamilyChanged",
-    value: function $onFamilyChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.fontFamily = newVal;
-    }
-  }, {
-    key: "$onItalicChanged",
-    value: function $onItalicChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.fontStyle = newVal ? "italic" : "normal";
-    }
-  }, {
-    key: "$onLetterSpacingChanged",
-    value: function $onLetterSpacingChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.letterSpacing = newVal !== undefined ? newVal + "px" : "";
-    }
-  }, {
-    key: "$onPixelSizeChanged",
-    value: function $onPixelSizeChanged(newVal) {
-      if (!this.$sizeLock) {
-        this.pointSize = newVal * 0.75;
-      }
-      var val = newVal + "px";
-      this.$parent.dom.style.fontSize = val;
-      this.$parent.dom.firstChild.style.fontSize = val;
-    }
-  }, {
-    key: "$onPointSizeChanged",
-    value: function $onPointSizeChanged(newVal) {
-      this.$sizeLock = true;
-      this.pixelSize = Math.round(newVal / 0.75);
-      this.$sizeLock = false;
-    }
-  }, {
-    key: "$onStrikeoutChanged",
-    value: function $onStrikeoutChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.textDecoration = newVal ? "line-through" : this.$parent.font.underline ? "underline" : "none";
-    }
-  }, {
-    key: "$onUnderlineChanged",
-    value: function $onUnderlineChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.textDecoration = this.$parent.font.strikeout ? "line-through" : newVal ? "underline" : "none";
-    }
-  }, {
-    key: "$onWidthChanged",
-    value: function $onWidthChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.fontWeight = this.$weightToCss(newVal);
-    }
-  }, {
-    key: "$onWordSpacingChanged",
-    value: function $onWordSpacingChanged(newVal) {
-      var style = this.$parent.dom.firstChild.style;
-      style.wordSpacing = newVal !== undefined ? newVal + "px" : "";
-    }
-  }, {
-    key: "$weightToCss",
-    value: function $weightToCss(weight) {
-      var Font = this.Font;
-      switch (weight) {
-        case Font.Thin:
-          return "100";
-        case Font.ExtraLight:
-          return "200";
-        case Font.Light:
-          return "300";
-        case Font.Normal:
-          return "400";
-        case Font.Medium:
-          return "500";
-        case Font.DemiBold:
-          return "600";
-        case Font.Bold:
-          return "700";
-        case Font.ExtraBold:
-          return "800";
-        case Font.Black:
-          return "900";
-      }
-      return "normal";
-    }
-  }, {
-    key: "$capitalizationToTextTransform",
-    value: function $capitalizationToTextTransform(capitalization) {
-      var Font = this.Font;
-      switch (capitalization) {
-        case Font.AllUppercase:
-          return "uppercase";
-        case Font.AllLowercase:
-          return "lowercase";
-        case Font.Capitalize:
-          return "capitalize";
-      }
-      return "none";
-    }
-  }]);
-
-  return _class26;
-}(QmlWeb.QObject));
-
-global.Font = {
-  // Capitalization
-  MixedCase: 0,
-  AllUppercase: 1,
-  AllLowercase: 2,
-  SmallCaps: 3,
-  Capitalize: 4,
-  // Weight
-  Thin: 0,
-  ExtraLight: 12,
-  Light: 25,
-  Normal: 50,
-  Medium: 57,
-  DemiBold: 63,
-  Bold: 75,
-  ExtraBold: 81,
-  Black: 87
+QtQuick_DoubleValidator.enums = {
+  DoubleValidator: { StandardNotation: 1, ScientificNotation: 2 }
+};
+QtQuick_DoubleValidator.properties = {
+  bottom: { type: "real", initialValue: -Infinity },
+  top: { type: "real", initialValue: Infinity },
+  decimals: { type: "int", initialValue: 1000 },
+  // DoubleValidator.ScientificNotation
+  notation: { type: "enum", initialValue: 2 }
 };
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "FontLoader",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  enums: {
-    FontLoader: { Null: 0, Ready: 1, Loading: 2, Error: 3 }
-  },
-  properties: {
-    name: "string",
-    source: "url",
-    status: "enum" // FontLoader.Null
-  }
-}, function () {
-  function _class27(meta) {
-    _classCallCheck(this, _class27);
+QmlWeb.registerQmlType(QtQuick_DoubleValidator);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.$domStyle = document.createElement("style");
-    this.$lastName = "";
-    this.$inTouchName = false;
+var QtQuick_FontLoader = function (_QtQml_QtObject16) {
+  _inherits(QtQuick_FontLoader, _QtQml_QtObject16);
+
+  function QtQuick_FontLoader(meta) {
+    _classCallCheck(this, QtQuick_FontLoader);
+
+    var _this40 = _possibleConstructorReturn(this, (QtQuick_FontLoader.__proto__ || Object.getPrototypeOf(QtQuick_FontLoader)).call(this, meta));
+
+    _this40.$lastName = "";
+    _this40.$inTouchName = false;
 
     /*
       Maximum timeout is the maximum time for a font to load. If font isn't
@@ -5598,16 +6414,17 @@ QmlWeb.registerQmlType({
       not be used.
     */
     // 15 seconds maximum
-    this.$timeouts = [20, 50, 100, 300, 500, 1000, 3000, 5000, 10000, 15000];
+    _this40.$timeouts = [20, 50, 100, 300, 500, 1000, 3000, 5000, 10000, 15000];
 
-    this.sourceChanged.connect(this, this.$onSourceChanged);
-    this.nameChanged.connect(this, this.$onNameChanged);
+    _this40.sourceChanged.connect(_this40, _this40.$onSourceChanged);
+    _this40.nameChanged.connect(_this40, _this40.$onNameChanged);
+    return _this40;
   }
 
-  _createClass(_class27, [{
+  _createClass(QtQuick_FontLoader, [{
     key: "$loadFont",
-    value: function $loadFont(fontName) {
-      var _this22 = this;
+    value: function $loadFont(fontName, fontFace) {
+      var _this41 = this;
 
       /* global FontLoader */
       if (this.$lastName === fontName || this.$inTouchName) {
@@ -5620,21 +6437,38 @@ QmlWeb.registerQmlType({
         return;
       }
       this.status = this.FontLoader.Loading;
-      if (typeof FontLoader === "function") {
+
+      var promise = void 0;
+      if (fontFace) {
+        promise = fontFace.loaded;
+      } else if (document.fonts && document.fonts.load) {
+        promise = document.fonts.load(fontName);
+      }
+
+      if (promise) {
+        promise.then(function () {
+          if (_this41.$lastName !== fontName) return;
+          _this41.name = fontName;
+          _this41.status = _this41.FontLoader.Ready;
+        }, function () {
+          if (_this41.$lastName !== fontName) return;
+          _this41.status = _this41.FontLoader.Error;
+        });
+      } else if (typeof FontLoader === "function") {
         var fontLoader = new FontLoader([fontName], {
           fontsLoaded: function fontsLoaded(error) {
             if (error !== null) {
-              if (_this22.$lastName === fontName && error.notLoadedFontFamilies[0] === fontName) {
+              if (_this41.$lastName === fontName && error.notLoadedFontFamilies[0] === fontName) {
                 // Set the name for the case of font loading after the timeout.
-                _this22.name = fontName;
-                _this22.status = _this22.FontLoader.Error;
+                _this41.name = fontName;
+                _this41.status = _this41.FontLoader.Error;
               }
             }
           },
-          fontLoaded: function fontLoaded(fontFamily) {
-            if (_this22.$lastName === fontName && fontFamily === fontName) {
-              _this22.name = fontName;
-              _this22.status = _this22.FontLoader.Ready;
+          fontLoaded: function fontLoaded(font) {
+            if (_this41.$lastName === fontName && font.family === fontName) {
+              _this41.name = fontName;
+              _this41.status = _this41.FontLoader.Ready;
             }
           }
         }, this.$timeouts[this.$timeouts.length - 1]);
@@ -5652,7 +6486,7 @@ QmlWeb.registerQmlType({
   }, {
     key: "$cycleTouchName",
     value: function $cycleTouchName(fontName, i) {
-      var _this23 = this;
+      var _this42 = this;
 
       if (this.$lastName !== fontName) {
         return;
@@ -5668,15 +6502,28 @@ QmlWeb.registerQmlType({
       }
       if (i < this.$timeouts.length) {
         setTimeout(function () {
-          _this23.$cycleTouchName(fontName, i + 1);
+          _this42.$cycleTouchName(fontName, i + 1);
         }, this.$timeouts[i] - (i > 0 ? this.$timeouts[i - 1] : 0));
       }
     }
   }, {
     key: "$onSourceChanged",
     value: function $onSourceChanged(font_src) {
+      // Load font by source url
+      var uri = QmlWeb.engine.$parseURI(font_src);
+      var url = uri.scheme === "qrc://" ? QmlWeb.qrc[uri.path] : font_src;
       var rand = Math.round(Math.random() * 1e15);
       var fontName = "font_" + Date.now().toString(36) + "_" + rand.toString(36);
+      if (typeof FontFace !== "undefined" && document.fonts && document.fonts.add) {
+        var fontFace = new FontFace(fontName, "url('" + url + "')");
+        document.fonts.add(fontFace);
+        fontFace.load();
+        this.$loadFont(fontName, fontFace);
+        return;
+      }
+      if (!this.$domStyle) {
+        this.$domStyle = document.createElement("style");
+      }
       this.$domStyle.innerHTML = "@font-face {\n      font-family: " + fontName + ";\n      src: url('" + font_src + "');\n    }";
       document.getElementsByTagName("head")[0].appendChild(this.$domStyle);
       this.$loadFont(fontName);
@@ -5684,554 +6531,230 @@ QmlWeb.registerQmlType({
   }, {
     key: "$onNameChanged",
     value: function $onNameChanged(fontName) {
+      // Load font by the name
       this.$loadFont(fontName);
     }
   }]);
 
-  return _class27;
-}());
+  return QtQuick_FontLoader;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Grid",
-  versions: /.*/,
-  baseClass: "Positioner",
-  enums: {
-    Grid: { LeftToRight: 0, TopToBottom: 1 }
-  },
-  properties: {
-    columns: "int",
-    rows: "int",
-    flow: "enum",
-    layoutDirection: "enum"
-  }
-}, function () {
-  function _class28(meta) {
-    _classCallCheck(this, _class28);
+QtQuick_FontLoader.enums = {
+  FontLoader: { Null: 0, Ready: 1, Loading: 2, Error: 3 }
+};
+QtQuick_FontLoader.properties = {
+  name: "string",
+  source: "url",
+  status: "enum" // FontLoader.Null
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_FontLoader);
 
-    this.columnsChanged.connect(this, this.layoutChildren);
-    this.rowsChanged.connect(this, this.layoutChildren);
-    this.flowChanged.connect(this, this.layoutChildren);
-    this.layoutDirectionChanged.connect(this, this.layoutChildren);
-    this.layoutChildren();
-  }
+// eslint-disable-next-line no-undef
 
-  _createClass(_class28, [{
-    key: "layoutChildren",
-    value: function layoutChildren() {
-      // How many items are actually visible?
-      var visibleItems = this.$getVisibleItems();
+var QtQuick_Gradient = function (_QtQml_QtObject17) {
+  _inherits(QtQuick_Gradient, _QtQml_QtObject17);
 
-      // How many rows and columns do we need?
+  function QtQuick_Gradient(meta) {
+    _classCallCheck(this, QtQuick_Gradient);
 
-      var _$calculateSize = this.$calculateSize(visibleItems.length),
-          _$calculateSize2 = _slicedToArray(_$calculateSize, 2),
-          c = _$calculateSize2[0],
-          r = _$calculateSize2[1];
+    var _this43 = _possibleConstructorReturn(this, (QtQuick_Gradient.__proto__ || Object.getPrototypeOf(QtQuick_Gradient)).call(this, meta));
 
-      // How big are the colums/rows?
+    _this43.$item = _this43.$parent;
 
-
-      var _$calculateGrid = this.$calculateGrid(visibleItems, c, r),
-          _$calculateGrid2 = _slicedToArray(_$calculateGrid, 2),
-          colWidth = _$calculateGrid2[0],
-          rowHeight = _$calculateGrid2[1];
-
-      // Do actual positioning
-      // When layoutDirection is RightToLeft we need oposite order of coumns
-
-
-      var step = this.layoutDirection === 1 ? -1 : 1;
-      var startingPoint = this.layoutDirection === 1 ? c - 1 : 0;
-      var endPoint = this.layoutDirection === 1 ? -1 : c;
-      var curHPos = 0;
-      var curVPos = 0;
-      if (this.flow === 0) {
-        for (var i = 0; i < r; i++) {
-          for (var j = startingPoint; j !== endPoint; j += step) {
-            var item = visibleItems[i * c + j];
-            if (!item) {
-              break;
-            }
-            item.x = curHPos;
-            item.y = curVPos;
-
-            curHPos += colWidth[j] + this.spacing;
-          }
-          curVPos += rowHeight[i] + this.spacing;
-          curHPos = 0;
-        }
-      } else {
-        for (var _i2 = startingPoint; _i2 !== endPoint; _i2 += step) {
-          for (var _j = 0; _j < r; _j++) {
-            var _item = visibleItems[_i2 * r + _j];
-            if (!_item) {
-              break;
-            }
-            _item.x = curHPos;
-            _item.y = curVPos;
-
-            curVPos += rowHeight[_j] + this.spacing;
-          }
-          curHPos += colWidth[_i2] + this.spacing;
-          curVPos = 0;
-        }
-      }
-
-      // Set implicit size
-      var gridWidth = -this.spacing;
-      var gridHeight = -this.spacing;
-      for (var _i3 in colWidth) {
-        gridWidth += colWidth[_i3] + this.spacing;
-      }
-      for (var _i4 in rowHeight) {
-        gridHeight += rowHeight[_i4] + this.spacing;
-      }
-      this.implicitWidth = gridWidth;
-      this.implicitHeight = gridHeight;
-    }
-  }, {
-    key: "$getVisibleItems",
-    value: function $getVisibleItems() {
-      return this.children.filter(function (child) {
-        return child.visible && child.width && child.height;
-      });
-    }
-  }, {
-    key: "$calculateSize",
-    value: function $calculateSize(length) {
-      var cols = void 0;
-      var rows = void 0;
-      if (!this.columns && !this.rows) {
-        cols = 4;
-        rows = Math.ceil(length / cols);
-      } else if (!this.columns) {
-        rows = this.rows;
-        cols = Math.ceil(length / rows);
-      } else {
-        cols = this.columns;
-        rows = Math.ceil(length / cols);
-      }
-      return [cols, rows];
-    }
-  }, {
-    key: "$calculateGrid",
-    value: function $calculateGrid(visibleItems, cols, rows) {
-      var colWidth = [];
-      var rowHeight = [];
-
-      if (this.flow === 0) {
-        for (var i = 0; i < rows; i++) {
-          for (var j = 0; j < cols; j++) {
-            var item = visibleItems[i * cols + j];
-            if (!item) {
-              break;
-            }
-            if (!colWidth[j] || item.width > colWidth[j]) {
-              colWidth[j] = item.width;
-            }
-            if (!rowHeight[i] || item.height > rowHeight[i]) {
-              rowHeight[i] = item.height;
-            }
-          }
-        }
-      } else {
-        for (var _i5 = 0; _i5 < cols; _i5++) {
-          for (var _j2 = 0; _j2 < rows; _j2++) {
-            var _item2 = visibleItems[_i5 * rows + _j2];
-            if (!_item2) {
-              break;
-            }
-            if (!rowHeight[_j2] || _item2.height > rowHeight[_j2]) {
-              rowHeight[_j2] = _item2.height;
-            }
-            if (!colWidth[_i5] || _item2.width > colWidth[_i5]) {
-              colWidth[_i5] = _item2.width;
-            }
-          }
-        }
-      }
-
-      return [colWidth, rowHeight];
-    }
-  }]);
-
-  return _class28;
-}());
-
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Image",
-  versions: /.*/,
-  baseClass: "Item",
-  enums: {
-    Image: {
-      Stretch: 1, PreserveAspectFit: 2, PreserveAspectCrop: 3,
-      Tile: 4, TileVertically: 5, TileHorizontally: 6,
-
-      Null: 1, Ready: 2, Loading: 3, Error: 4
-    }
-  },
-  properties: {
-    asynchronous: { type: "bool", initialValue: true },
-    cache: { type: "bool", initialValue: true },
-    smooth: { type: "bool", initialValue: true },
-    fillMode: { type: "enum", initialValue: 1 }, // Image.Stretch
-    mirror: "bool",
-    progress: "real",
-    source: "url",
-    status: { type: "enum", initialValue: 1 } // Image.Null
-  }
-}, function () {
-  function _class29(meta) {
-    var _this24 = this;
-
-    _classCallCheck(this, _class29);
-
-    QmlWeb.callSuper(this, meta);
-
-    var createProperty = QmlWeb.createProperty;
-
-    this.sourceSize = new QmlWeb.QObject(this);
-    createProperty("int", this.sourceSize, "width");
-    createProperty("int", this.sourceSize, "height");
-
-    var bg = this.impl = document.createElement("div");
-    bg.style.pointerEvents = "none";
-    bg.style.height = "100%";
-    this.dom.appendChild(bg);
-
-    this.$img = new Image();
-    this.$img.addEventListener("load", function () {
-      var w = _this24.$img.naturalWidth;
-      var h = _this24.$img.naturalHeight;
-      _this24.sourceSize.width = w;
-      _this24.sourceSize.height = h;
-      _this24.implicitWidth = w;
-      _this24.implicitHeight = h;
-      _this24.progress = 1;
-      _this24.status = _this24.Image.Ready;
-    });
-    this.$img.addEventListener("error", function () {
-      _this24.status = _this24.Image.Error;
-    });
-
-    this.sourceChanged.connect(this, this.$onSourceChanged);
-    this.mirrorChanged.connect(this, this.$onMirrorChanged);
-    this.fillModeChanged.connect(this, this.$onFillModeChanged);
-    this.smoothChanged.connect(this, this.$onSmoothChanged);
+    _this43.orientationChanged.connect(_this43, _this43.$onGradientStopChanged);
+    _this43.stopsChanged.connect(_this43, _this43.$onGradientStopChanged);
+    return _this43;
   }
 
-  _createClass(_class29, [{
-    key: "$updateFillMode",
-    value: function $updateFillMode() {
-      var val = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : this.fillMode;
+  _createClass(QtQuick_Gradient, [{
+    key: "$onGradientStopChanged",
+    value: function $onGradientStopChanged() {
+      var style = this.$parent.impl.style;
+      var linearGradient = "";
+      for (var i = 0; i < this.stops.length; i++) {
+        var stop = this.stops[i];
+        linearGradient += "," + stop.color + " " + stop.position * 100 + "%";
+      }
+      if (this.stops.length > 0) {
+        style.backgroundColor = "transparent";
 
-      var style = this.impl.style;
-      switch (val) {
-        default:
-        case this.Image.Stretch:
-          style.backgroundRepeat = "auto";
-          style.backgroundSize = "100% 100%";
-          style.backgroundPosition = "auto";
-          break;
-        case this.Image.Tile:
-          style.backgroundRepeat = "auto";
-          style.backgroundSize = "auto";
-          style.backgroundPosition = "center";
-          break;
-        case this.Image.PreserveAspectFit:
-          style.backgroundRepeat = "no-repeat";
-          style.backgroundSize = "contain";
-          style.backgroundPosition = "center";
-          break;
-        case this.Image.PreserveAspectCrop:
-          style.backgroundRepeat = "no-repeat";
-          style.backgroundSize = "cover";
-          style.backgroundPosition = "center";
-          break;
-        case this.Image.TileVertically:
-          style.backgroundRepeat = "repeat-y";
-          style.backgroundSize = "100% auto";
-          style.backgroundPosition = "auto";
-          break;
-        case this.Image.TileHorizontally:
-          style.backgroundRepeat = "repeat-x";
-          style.backgroundSize = "auto 100%";
-          style.backgroundPosition = "auto";
-          break;
-      }
-    }
-  }, {
-    key: "$onSourceChanged",
-    value: function $onSourceChanged(source) {
-      this.progress = 0;
-      this.status = this.Image.Loading;
-      var imageURL = QmlWeb.engine.$resolveImageURL(source);
-      this.impl.style.backgroundImage = "url(\"" + imageURL + "\")";
-      this.$img.src = imageURL;
-      if (this.$img.complete) {
-        this.progress = 1;
-        this.status = this.Image.Ready;
-      }
-      this.$updateFillMode();
-    }
-  }, {
-    key: "$onMirrorChanged",
-    value: function $onMirrorChanged(val) {
-      var transformRule = "scale(-1,1)";
-      if (!val) {
-        var index = this.transform.indexOf(transformRule);
-        if (index >= 0) {
-          this.transform.splice(index, 1);
-        }
-      } else {
-        this.transform.push(transformRule);
-      }
-      this.$updateTransform();
-    }
-  }, {
-    key: "$onFillModeChanged",
-    value: function $onFillModeChanged(val) {
-      this.$updateFillMode(val);
-    }
-  }, {
-    key: "$onSmoothChanged",
-    value: function $onSmoothChanged(val) {
-      var style = this.impl.style;
-      if (val) {
-        style.imageRendering = "auto";
-      } else {
-        style.imageRendering = "-webkit-optimize-contrast";
-        style.imageRendering = "-moz-crisp-edges";
-        style.imageRendering = "crisp-edges";
-        style.imageRendering = "pixelated";
+        var direction = this.orientation === this.Orientation.Vertical ? "to bottom" : "to right";
+        style.backgroundImage = "linear-gradient(" + direction + linearGradient + ")";
       }
     }
   }]);
 
-  return _class29;
-}());
+  return QtQuick_Gradient;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "IntValidator",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    bottom: { type: "int", initialValue: -2147483647 },
-    top: { type: "int", initialValue: 2147483647 }
+QtQuick_Gradient.enums = {
+  Orientation: {
+    Vertical: 0, Horizontal: 1
   }
-}, function () {
-  function _class30(meta) {
-    _classCallCheck(this, _class30);
+};
+QtQuick_Gradient.properties = {
+  orientation: { type: "enum", initialValue: 0 }, // Gradient.Orientation
+  stops: "list"
+};
+QtQuick_Gradient.defaultProperty = "stops";
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_Gradient);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_GradientStop = function (_QtQml_QtObject18) {
+  _inherits(QtQuick_GradientStop, _QtQml_QtObject18);
+
+  function QtQuick_GradientStop(meta) {
+    _classCallCheck(this, QtQuick_GradientStop);
+
+    var _this44 = _possibleConstructorReturn(this, (QtQuick_GradientStop.__proto__ || Object.getPrototypeOf(QtQuick_GradientStop)).call(this, meta));
+
+    _this44.$item = _this44.$parent.$item;
+    _this44.colorChanged.connect(_this44, _this44.onUpdate);
+    _this44.positionChanged.connect(_this44, _this44.onUpdate);
+    return _this44;
   }
 
-  _createClass(_class30, [{
+  _createClass(QtQuick_GradientStop, [{
+    key: "onUpdate",
+    value: function onUpdate() {
+      this.$parent.$onGradientStopChanged();
+    }
+  }]);
+
+  return QtQuick_GradientStop;
+}(QtQml_QtObject);
+
+QtQuick_GradientStop.properties = {
+  color: { type: "color", initialValue: "black" },
+  position: { type: "real", initialValue: 0.0 }
+};
+
+QmlWeb.registerQmlType(QtQuick_GradientStop);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_IntValidator = function (_QtQml_QValidator2) {
+  _inherits(QtQuick_IntValidator, _QtQml_QValidator2);
+
+  function QtQuick_IntValidator() {
+    _classCallCheck(this, QtQuick_IntValidator);
+
+    return _possibleConstructorReturn(this, (QtQuick_IntValidator.__proto__ || Object.getPrototypeOf(QtQuick_IntValidator)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_IntValidator, [{
     key: "validate",
     value: function validate(string) {
       var regExp = /^(-|\+)?\s*[0-9]+$/;
-      var acceptable = regExp.test(string.trim());
 
-      if (acceptable) {
+      if (regExp.test(string.trim())) {
         var value = parseInt(string, 10);
-        acceptable = this.bottom <= value && this.top >= value;
+        if (this.bottom <= value && this.top >= value) {
+          return this.QValidator.Acceptable;
+        } else if (string.length <= this.top.toString().length) {
+          return this.QValidator.Intermediate;
+        }
       }
-      return acceptable;
+      return this.QValidator.Invalid;
     }
   }]);
 
-  return _class30;
-}());
+  return QtQuick_IntValidator;
+}(QtQml_QValidator);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Item",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    $opacity: { type: "real", initialValue: 1 },
-    parent: "Item",
-    state: "string",
-    states: "list",
-    transitions: "list",
-    data: "list",
-    children: "list",
-    resources: "list",
-    transform: "list",
-    x: "real",
-    y: "real",
-    z: "real",
-    width: "real",
-    height: "real",
-    implicitWidth: "real",
-    implicitHeight: "real",
-    left: "real",
-    right: "real",
-    top: "real",
-    bottom: "real",
-    horizontalCenter: "real",
-    verticalCenter: "real",
-    rotation: "real",
-    scale: { type: "real", initialValue: 1 },
-    opacity: { type: "real", initialValue: 1 },
-    visible: { type: "bool", initialValue: true },
-    clip: "bool",
-    focus: "bool"
-  },
-  defaultProperty: "data"
-}, function () {
-  function _class31(meta) {
-    var _this25 = this;
+QtQuick_IntValidator.properties = {
+  bottom: { type: "int", initialValue: -2147483647 },
+  top: { type: "int", initialValue: 2147483647 }
+};
 
-    _classCallCheck(this, _class31);
+QmlWeb.registerQmlType(QtQuick_IntValidator);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    if (this.$parent === null) {
-      // This is the root element. Initialize it.
-      this.dom = QmlWeb.engine.rootElement || document.body;
-      this.dom.innerHTML = "";
-      // Needed to make absolute positioning work
-      this.dom.style.position = "relative";
-      this.dom.style.top = "0";
-      this.dom.style.left = "0";
-      // No QML stuff should stand out the root element
-      this.dom.style.overflow = "hidden";
-    } else {
-      if (!this.dom) {
-        // Create a dom element for this item.
-        this.dom = document.createElement("div");
-      }
-      this.dom.style.position = "absolute";
+var QtQuick_Item = function (_QtQml_QtObject19) {
+  _inherits(QtQuick_Item, _QtQml_QtObject19);
+
+  function QtQuick_Item(meta) {
+    _classCallCheck(this, QtQuick_Item);
+
+    var _this46 = _possibleConstructorReturn(this, (QtQuick_Item.__proto__ || Object.getPrototypeOf(QtQuick_Item)).call(this, meta));
+
+    if (!_this46.dom) {
+      // Create a dom element for this item.
+      _this46.dom = document.createElement(meta.tagName || "div");
     }
-    this.dom.style.pointerEvents = "none";
+    _this46.dom.style.position = "absolute";
+    _this46.dom.style.pointerEvents = "none";
+    if (meta.style) {
+      for (var key in meta.style) {
+        if (!meta.style.hasOwnProperty(key)) continue;
+        _this46.dom.style[key] = meta.style[key];
+      }
+    }
+
     // In case the class is qualified, only use the last part for the css class
     // name.
     var classComponent = meta.object.$class.split(".").pop();
-    this.dom.className = "" + classComponent + (this.id ? " " + this.id : "");
-    this.css = this.dom.style;
-    this.impl = null; // Store the actually drawn element
+    _this46.dom.className = "" + classComponent + (_this46.id ? " " + _this46.id : "");
+    _this46.css = _this46.dom.style;
+    _this46.impl = null; // Store the actually drawn element
 
-    this.css.boxSizing = "border-box";
+    _this46.css.boxSizing = "border-box";
 
-    var createProperty = QmlWeb.createProperty;
-
-    if (this.$isComponentRoot) {
-      createProperty("var", this, "activeFocus");
+    if (_this46.$isComponentRoot) {
+      QmlWeb.createProperty("var", _this46, "activeFocus");
     }
 
-    this.parentChanged.connect(this, this.$onParentChanged_);
-    this.dataChanged.connect(this, this.$onDataChanged);
-    this.stateChanged.connect(this, this.$onStateChanged);
-    this.visibleChanged.connect(this, this.$onVisibleChanged_);
-    this.clipChanged.connect(this, this.$onClipChanged);
-    this.zChanged.connect(this, this.$onZChanged);
-    this.xChanged.connect(this, this.$onXChanged);
-    this.yChanged.connect(this, this.$onYChanged);
-    this.widthChanged.connect(this, this.$onWidthChanged_);
-    this.heightChanged.connect(this, this.$onHeightChanged_);
-    this.focusChanged.connect(this, this.$onFocusChanged_);
+    _this46.parentChanged.connect(_this46, _this46.$onParentChanged_);
+    _this46.dataChanged.connect(_this46, _this46.$onDataChanged);
+    _this46.stateChanged.connect(_this46, _this46.$onStateChanged);
+    _this46.visibleChanged.connect(_this46, _this46.$onVisibleChanged_);
+    _this46.clipChanged.connect(_this46, _this46.$onClipChanged);
+    _this46.zChanged.connect(_this46, _this46.$onZChanged);
+    _this46.xChanged.connect(_this46, _this46.$onXChanged);
+    _this46.yChanged.connect(_this46, _this46.$onYChanged);
+    _this46.widthChanged.connect(_this46, _this46.$onWidthChanged_);
+    _this46.heightChanged.connect(_this46, _this46.$onHeightChanged_);
+    _this46.focusChanged.connect(_this46, _this46.$onFocusChanged_);
 
-    this.widthChanged.connect(this, this.$updateHGeometry);
-    this.heightChanged.connect(this, this.$updateVGeometry);
-    this.implicitWidthChanged.connect(this, this.$onImplicitWidthChanged);
-    this.implicitHeightChanged.connect(this, this.$onImplicitHeightChanged);
+    _this46.widthChanged.connect(_this46, _this46.$updateHGeometry);
+    _this46.heightChanged.connect(_this46, _this46.$updateVGeometry);
 
-    this.$isUsingImplicitWidth = true;
-    this.$isUsingImplicitHeight = true;
+    _this46.$isUsingImplicitWidth = true;
+    _this46.$isUsingImplicitHeight = true;
 
-    this.anchors = new QmlWeb.QObject(this);
-    createProperty("var", this.anchors, "left");
-    createProperty("var", this.anchors, "right");
-    createProperty("var", this.anchors, "top");
-    createProperty("var", this.anchors, "bottom");
-    createProperty("var", this.anchors, "horizontalCenter");
-    createProperty("var", this.anchors, "verticalCenter");
-    createProperty("Item", this.anchors, "fill");
-    createProperty("Item", this.anchors, "centerIn");
-    createProperty("real", this.anchors, "margins");
-    createProperty("real", this.anchors, "leftMargin");
-    createProperty("real", this.anchors, "rightMargin");
-    createProperty("real", this.anchors, "topMargin");
-    createProperty("real", this.anchors, "bottomMargin");
-    this.anchors.leftChanged.connect(this, this.$updateHGeometry);
-    this.anchors.rightChanged.connect(this, this.$updateHGeometry);
-    this.anchors.topChanged.connect(this, this.$updateVGeometry);
-    this.anchors.bottomChanged.connect(this, this.$updateVGeometry);
-    this.anchors.horizontalCenterChanged.connect(this, this.$updateHGeometry);
-    this.anchors.verticalCenterChanged.connect(this, this.$updateVGeometry);
-    this.anchors.fillChanged.connect(this, this.$updateHGeometry);
-    this.anchors.fillChanged.connect(this, this.$updateVGeometry);
-    this.anchors.centerInChanged.connect(this, this.$updateHGeometry);
-    this.anchors.centerInChanged.connect(this, this.$updateVGeometry);
-    this.anchors.leftMarginChanged.connect(this, this.$updateHGeometry);
-    this.anchors.rightMarginChanged.connect(this, this.$updateHGeometry);
-    this.anchors.topMarginChanged.connect(this, this.$updateVGeometry);
-    this.anchors.bottomMarginChanged.connect(this, this.$updateVGeometry);
-    this.anchors.marginsChanged.connect(this, this.$updateHGeometry);
-    this.anchors.marginsChanged.connect(this, this.$updateVGeometry);
+    _this46.anchors = new QmlWeb.QMLAnchors(_this46);
 
     // childrenRect property
-    this.childrenRect = new QmlWeb.QObject(this);
-    createProperty("real", this.childrenRect, "x"); // TODO ro
-    createProperty("real", this.childrenRect, "y"); // TODO ro
-    createProperty("real", this.childrenRect, "width"); // TODO ro
-    createProperty("real", this.childrenRect, "height"); // TODO ro
+    _this46.childrenRect = new QmlWeb.QObject(_this46);
+    QmlWeb.createProperties(_this46.childrenRect, {
+      x: "real", // TODO ro
+      y: "real", // TODO ro
+      width: "real", // TODO ro
+      height: "real" // TODO ro
+    });
 
-    this.rotationChanged.connect(this, this.$updateTransform);
-    this.scaleChanged.connect(this, this.$updateTransform);
-    this.transformChanged.connect(this, this.$updateTransform);
+    _this46.rotationChanged.connect(_this46, _this46.$updateTransform);
+    _this46.scaleChanged.connect(_this46, _this46.$updateTransform);
+    _this46.transformChanged.connect(_this46, _this46.$updateTransform);
 
-    this.Component.completed.connect(this, this.Component$onCompleted_);
-    this.opacityChanged.connect(this, this.$calculateOpacity);
-    if (this.$parent) {
-      this.$parent.$opacityChanged.connect(this, this.$calculateOpacity);
+    _this46.Component.completed.connect(_this46, _this46.Component$onCompleted_);
+    _this46.opacityChanged.connect(_this46, _this46.$calculateOpacity);
+    if (_this46.$parent) {
+      _this46.$parent.$opacityChanged.connect(_this46, _this46.$calculateOpacity);
     }
 
-    this.spacing = 0;
-    this.$revertActions = [];
-    this.css.left = this.x + "px";
-    this.css.top = this.y + "px";
-
-    // Init size of root element
-    if (this.$parent === null) {
-      if (!QmlWeb.engine.rootElement) {
-        // Case 1: Qml scene is placed in body tag
-
-        // event handling by addEventListener is probably better than setting
-        // window.onresize
-        var updateQmlGeometry = function updateQmlGeometry() {
-          _this25.implicitHeight = window.innerHeight;
-          _this25.implicitWidth = window.innerWidth;
-        };
-        window.addEventListener("resize", updateQmlGeometry);
-        updateQmlGeometry();
-      } else {
-        // Case 2: Qml scene is placed in some element tag
-
-        // we have to call `this.implicitHeight =` and `this.implicitWidth =`
-        // each time the rootElement changes it's geometry
-        // to reposition child elements of qml scene
-
-        // it is good to have this as named method of dom element, so we can
-        // call it from outside too, whenever element changes it's geometry
-        // (not only on window resize)
-        this.dom.updateQmlGeometry = function () {
-          _this25.implicitHeight = _this25.dom.offsetHeight;
-          _this25.implicitWidth = _this25.dom.offsetWidth;
-        };
-        window.addEventListener("resize", this.dom.updateQmlGeometry);
-        this.dom.updateQmlGeometry();
-      }
-    }
+    _this46.spacing = 0;
+    _this46.$revertActions = [];
+    _this46.css.left = _this46.x + "px";
+    _this46.css.top = _this46.y + "px";
+    return _this46;
   }
 
-  _createClass(_class31, [{
+  _createClass(QtQuick_Item, [{
     key: "$onParentChanged_",
     value: function $onParentChanged_(newParent, oldParent, propName) {
       if (oldParent) {
@@ -6281,28 +6804,28 @@ QmlWeb.registerQmlType({
       var actions = this.$revertActions.slice();
 
       // Get current values for revert actions
-      for (var _i6 in actions) {
-        var action = actions[_i6];
+      for (var _i2 in actions) {
+        var action = actions[_i2];
         action.from = action.target[action.property];
       }
       if (newState) {
         var changes = newState.$getAllChanges();
 
         // Get all actions we need to do and create actions to revert them
-        for (var _i7 = 0; _i7 < changes.length; _i7++) {
-          this.$applyChange(actions, changes[_i7]);
+        for (var _i3 = 0; _i3 < changes.length; _i3++) {
+          this.$applyChange(actions, changes[_i3]);
         }
       }
 
       // Set all property changes and fetch the actual values afterwards
       // The latter is needed for transitions. We need to set all properties
       // before we fetch the values because properties can be interdependent.
-      for (var _i8 in actions) {
-        var _action = actions[_i8];
+      for (var _i4 in actions) {
+        var _action = actions[_i4];
         _action.target.$properties[_action.property].set(_action.value, QmlWeb.QMLProperty.ReasonUser, _action.target, newState ? newState.$context : _action.target.$context);
       }
-      for (var _i9 in actions) {
-        var _action2 = actions[_i9];
+      for (var _i5 in actions) {
+        var _action2 = actions[_i5];
         _action2.to = _action2.target[_action2.property];
         if (_action2.explicit) {
           // Remove binding
@@ -6314,11 +6837,11 @@ QmlWeb.registerQmlType({
       // Find the best transition to use
       var transition = void 0;
       var rating = 0;
-      for (var _i10 = 0; _i10 < this.transitions.length; _i10++) {
+      for (var _i6 = 0; _i6 < this.transitions.length; _i6++) {
         // We need to stop running transitions, so let's do
         // it while iterating through the transitions anyway
-        this.transitions[_i10].$stop();
-        var curTransition = this.transitions[_i10];
+        this.transitions[_i6].$stop();
+        var curTransition = this.transitions[_i6];
         var curRating = 0;
         if (curTransition.from === oldVal || curTransition.reversible && curTransition.from === newVal) {
           curRating += 2;
@@ -6346,11 +6869,11 @@ QmlWeb.registerQmlType({
   }, {
     key: "$applyChange",
     value: function $applyChange(actions, change) {
-      var _this26 = this;
+      var _this47 = this;
 
       var arrayFindIndex = QmlWeb.helpers.arrayFindIndex;
 
-      var _loop = function _loop(j) {
+      var _loop2 = function _loop2(j) {
         var item = change.$actions[j];
 
         var action = {
@@ -6373,14 +6896,14 @@ QmlWeb.registerQmlType({
         }
 
         // Look for existing revert action, else create it
-        var revertIndex = arrayFindIndex(_this26.$revertActions, function (element) {
+        var revertIndex = arrayFindIndex(_this47.$revertActions, function (element) {
           return element.target === change.target && element.property === item.property;
         });
         if (revertIndex !== -1 && !change.restoreEntryValues) {
           // We don't want to revert, so remove it
-          _this26.$revertActions.splice(revertIndex, 1);
+          _this47.$revertActions.splice(revertIndex, 1);
         } else if (revertIndex === -1 && change.restoreEntryValues) {
-          _this26.$revertActions.push({
+          _this47.$revertActions.push({
             target: change.target,
             property: item.property,
             value: change.target.$properties[item.property].binding || change.target.$properties[item.property].val,
@@ -6391,7 +6914,7 @@ QmlWeb.registerQmlType({
       };
 
       for (var j = 0; j < change.$actions.length; j++) {
-        _loop(j);
+        _loop2(j);
       }
     }
   }, {
@@ -6432,8 +6955,8 @@ QmlWeb.registerQmlType({
       this.css.height = newVal ? newVal + "px" : "auto";
     }
   }, {
-    key: "$onFocusChanged",
-    value: function $onFocusChanged(newVal) {
+    key: "$onFocusChanged_",
+    value: function $onFocusChanged_(newVal) {
       if (newVal) {
         if (this.dom.firstChild) {
           this.dom.firstChild.focus();
@@ -6449,12 +6972,12 @@ QmlWeb.registerQmlType({
   }, {
     key: "setupFocusOnDom",
     value: function setupFocusOnDom(element) {
-      var _this27 = this;
+      var _this48 = this;
 
       var updateFocus = function updateFocus() {
-        var hasFocus = document.activeElement === _this27.dom || document.activeElement === _this27.dom.firstChild;
-        if (_this27.focus !== hasFocus) {
-          _this27.focus = hasFocus;
+        var hasFocus = document.activeElement === _this48.dom || document.activeElement === _this48.dom.firstChild;
+        if (_this48.focus !== hasFocus) {
+          _this48.focus = hasFocus;
         }
       };
       element.addEventListener("focus", updateFocus);
@@ -6489,6 +7012,9 @@ QmlWeb.registerQmlType({
       }
       if (typeof this.z === "number") {
         transform += " translate3d(0, 0, " + this.z + "px)";
+        // should also consider z as zIndex for stacking order behaviour of qml
+        // see http://doc.qt.io/qt-5/qml-qtquick-item.html#z-prop
+        this.dom.style.zIndex = this.z;
       }
       this.dom.style.transform = transform;
       this.dom.style.transformStyle = transformStyle;
@@ -6519,19 +7045,33 @@ QmlWeb.registerQmlType({
       }
     }
   }, {
-    key: "$onImplicitWidthChanged",
-    value: function $onImplicitWidthChanged() {
-      if (this.$isUsingImplicitWidth) {
-        this.width = this.implicitWidth;
-        this.$isUsingImplicitWidth = true;
+    key: "$getWidth",
+    value: function $getWidth() {
+      return this.$properties.width.get() || this.implicitWidth;
+    }
+  }, {
+    key: "$getHeight",
+    value: function $getHeight() {
+      return this.$properties.height.get() || this.implicitHeight;
+    }
+  }, {
+    key: "$setImplicitWidth",
+    value: function $setImplicitWidth(newVal) {
+      if (newVal !== this.$properties.implicitWidth.get()) {
+        this.$properties.implicitWidth.set(newVal);
+        if (this.$isUsingImplicitWidth) {
+          this.widthChanged();
+        }
       }
     }
   }, {
-    key: "$onImplicitHeightChanged",
-    value: function $onImplicitHeightChanged() {
-      if (this.$isUsingImplicitHeight) {
-        this.height = this.implicitHeight;
-        this.$isUsingImplicitHeight = true;
+    key: "$setImplicitHeight",
+    value: function $setImplicitHeight(newVal) {
+      if (newVal !== this.$properties.implicitHeight.get()) {
+        this.$properties.implicitHeight.set(newVal);
+        if (this.$isUsingImplicitHeight) {
+          this.heightChanged();
+        }
       }
     }
   }, {
@@ -6762,62 +7302,3611 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class31;
-}());
+  return QtQuick_Item;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "ListElement",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject"
-}, function () {
-  function _class32(meta) {
-    _classCallCheck(this, _class32);
+QtQuick_Item.properties = {
+  $opacity: { type: "real", initialValue: 1 },
+  parent: "Item",
+  antialiasing: "bool",
+  state: "string",
+  states: "list",
+  transitions: "list",
+  children: "list",
+  resources: "list",
+  transform: "list",
+  x: "real",
+  y: "real",
+  z: "real",
+  width: {
+    type: "real", initialValue: null,
+    get: QtQuick_Item.prototype.$getWidth
+  },
+  height: {
+    type: "real", initialValue: null,
+    get: QtQuick_Item.prototype.$getHeight
+  },
+  implicitWidth: {
+    type: "real",
+    set: QtQuick_Item.prototype.$setImplicitWidth
+  },
+  implicitHeight: {
+    type: "real",
+    set: QtQuick_Item.prototype.$setImplicitHeight
+  },
+  left: "real",
+  right: "real",
+  top: "real",
+  bottom: "real",
+  horizontalCenter: "real",
+  verticalCenter: "real",
+  rotation: "real",
+  scale: { type: "real", initialValue: 1 },
+  opacity: { type: "real", initialValue: 1 },
+  visible: { type: "bool", initialValue: true },
+  clip: "bool",
+  focus: "bool"
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_Item);
 
-    var createProperty = QmlWeb.createProperty;
-    for (var i in meta.object) {
-      if (i[0] !== "$") {
-        createProperty("variant", this, i);
+// eslint-disable-next-line no-undef
+
+var QmlWeb_Dom_DomElement = function (_QtQuick_Item) {
+  _inherits(QmlWeb_Dom_DomElement, _QtQuick_Item);
+
+  function QmlWeb_Dom_DomElement(meta) {
+    _classCallCheck(this, QmlWeb_Dom_DomElement);
+
+    meta.tagName = meta.object.tagName || meta.tagName;
+
+    var _this49 = _possibleConstructorReturn(this, (QmlWeb_Dom_DomElement.__proto__ || Object.getPrototypeOf(QmlWeb_Dom_DomElement)).call(this, meta));
+
+    _this49.style = new QmlWeb.DomStyle(_this49);
+    for (var key in meta.object.attrs) {
+      if (!meta.object.attrs.hasOwnProperty(key)) continue;
+      _this49.dom[key] = meta.object.attrs[key];
+    }
+    for (var _key26 in meta.object.style) {
+      if (!meta.object.style.hasOwnProperty(_key26)) continue;
+      _this49.dom.style[_key26] = meta.object.style[_key26];
+    }
+
+    _this49.htmlChanged.connect(function () {
+      _this49.dom.innerHTML = _this49.html;
+    });
+    _this49.textChanged.connect(function () {
+      _this49.dom.innerText = _this49.text;
+    });
+    _this49.htmlChanged.connect(_this49, _this49.$updateSize);
+    _this49.textChanged.connect(_this49, _this49.$updateSize);
+    _this49.style.updated.connect(_this49, _this49.$updateSize);
+    return _this49;
+  }
+
+  _createClass(QmlWeb_Dom_DomElement, [{
+    key: "$updateSize",
+    value: function $updateSize() {
+      var rect = this.dom.getBoundingClientRect();
+      if (this.style.width === "auto" || !this.style.width) {
+        this.$isUsingImplicitWidth = true;
+        this.implicitWidth = rect.width;
+      } else {
+        this.width = rect.width;
+      }
+      if (this.style.height === "auto" || !this.style.height) {
+        this.$isUsingImplicitHeight = true;
+        this.implicitHeight = rect.height;
+      } else {
+        this.height = rect.height;
       }
     }
-    QmlWeb.applyProperties(meta.object, this, this, this.$context);
+  }]);
+
+  return QmlWeb_Dom_DomElement;
+}(QtQuick_Item);
+
+QmlWeb_Dom_DomElement.properties = {
+  attrs: { type: "var", initialValue: {} },
+  html: { type: "string", initialValue: "" },
+  text: { type: "string", initialValue: "" },
+  tagName: { type: "string", initialValue: "div" }
+};
+
+QmlWeb.registerQmlType(QmlWeb_Dom_DomElement);
+
+// eslint-disable-next-line no-undef
+
+var QmlWeb_Dom_DomDiv = function (_QmlWeb_Dom_DomElemen) {
+  _inherits(QmlWeb_Dom_DomDiv, _QmlWeb_Dom_DomElemen);
+
+  function QmlWeb_Dom_DomDiv() {
+    _classCallCheck(this, QmlWeb_Dom_DomDiv);
+
+    return _possibleConstructorReturn(this, (QmlWeb_Dom_DomDiv.__proto__ || Object.getPrototypeOf(QmlWeb_Dom_DomDiv)).apply(this, arguments));
   }
 
-  return _class32;
-}());
+  return QmlWeb_Dom_DomDiv;
+}(QmlWeb_Dom_DomElement);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "ListModel",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    count: "int",
-    $items: "list"
+QmlWeb.registerQmlType(QmlWeb_Dom_DomDiv);
+
+// eslint-disable-next-line no-undef
+
+var QmlWeb_Dom_DomParagraph = function (_QmlWeb_Dom_DomElemen2) {
+  _inherits(QmlWeb_Dom_DomParagraph, _QmlWeb_Dom_DomElemen2);
+
+  function QmlWeb_Dom_DomParagraph(meta) {
+    _classCallCheck(this, QmlWeb_Dom_DomParagraph);
+
+    meta.tagName = "p";
+    if (!meta.style) meta.style = {};
+    meta.style.margin = 0;
+    return _possibleConstructorReturn(this, (QmlWeb_Dom_DomParagraph.__proto__ || Object.getPrototypeOf(QmlWeb_Dom_DomParagraph)).call(this, meta));
+  }
+
+  return QmlWeb_Dom_DomParagraph;
+}(QmlWeb_Dom_DomElement);
+
+QmlWeb.registerQmlType(QmlWeb_Dom_DomParagraph);
+
+// eslint-disable-next-line no-undef
+
+var QmlWeb_RestModel = function (_QtQuick_Item2) {
+  _inherits(QmlWeb_RestModel, _QtQuick_Item2);
+
+  function QmlWeb_RestModel(meta) {
+    _classCallCheck(this, QmlWeb_RestModel);
+
+    var _this52 = _possibleConstructorReturn(this, (QmlWeb_RestModel.__proto__ || Object.getPrototypeOf(QmlWeb_RestModel)).call(this, meta));
+
+    _this52.attributes = _this52.getAttributes();
+    _this52.runningRequests = 0;
+    return _this52;
+  }
+
+  _createClass(QmlWeb_RestModel, [{
+    key: "fetch",
+    value: function fetch() {
+      var _this53 = this;
+
+      this.$ajax({
+        method: "GET",
+        mimeType: this.mimetype,
+        success: function success(xhr) {
+          _this53.$xhrReadResponse(xhr);
+          _this53.fetched();
+        }
+      });
+    }
+  }, {
+    key: "remove",
+    value: function remove() {
+      var _this54 = this;
+
+      this.$ajax({
+        method: "DELETE",
+        success: function success() {
+          _this54.destroy();
+        }
+      });
+    }
+  }, {
+    key: "create",
+    value: function create() {
+      this.$sendToServer("POST");
+    }
+  }, {
+    key: "save",
+    value: function save() {
+      this.$sendToServer("PUT");
+    }
+  }, {
+    key: "$sendToServer",
+    value: function $sendToServer(method) {
+      var _this55 = this;
+
+      this.$ajax({
+        method: method,
+        mimeType: this.queryMimeType,
+        body: this.$generateBodyForPostQuery(),
+        success: function success(xhr) {
+          _this55.$xhrReadResponse(xhr);
+          _this55.saved();
+        }
+      });
+    }
+  }, {
+    key: "$generateBodyForPostQuery",
+    value: function $generateBodyForPostQuery() {
+      var object = {};
+      for (var i = 0; i < this.attributes.length; ++i) {
+        object[this.attributes[i]] = this.$properties[this.attributes[i]].get();
+      }
+      console.log(object);
+      switch (this.queryMimeType) {
+        case "application/json":
+        case "text/json":
+          return JSON.stringify(object);
+        case "application/x-www-urlencoded":
+          return this.$objectToUrlEncoded(object);
+      }
+      return undefined;
+    }
+  }, {
+    key: "$objectToUrlEncoded",
+    value: function $objectToUrlEncoded(object, prefix) {
+      var parts = [];
+      for (var key in object) {
+        if (object.hasOwnProperty(key)) {
+          var value = object[key];
+          if (typeof prefix !== "undefined") {
+            key = prefix + "[" + key + "]";
+          }
+          if ((typeof value === "undefined" ? "undefined" : _typeof(value)) === "object") {
+            parts.push(this.$objectToUrlEncoded(value, key));
+          } else {
+            var ekey = this.$myEncodeURIComponent(key);
+            var evalue = this.$myEncodeURIComponent(value);
+            parts.push(ekey + "=" + evalue);
+          }
+        }
+      }
+      return parts.join("&");
+    }
+  }, {
+    key: "$myEncodeURIComponent",
+    value: function $myEncodeURIComponent(str) {
+      return encodeURIComponent(str).replace(/[!'()*]/g, function (c) {
+        return "%" + c.charCodeAt(0).toString(16);
+      });
+    }
+  }, {
+    key: "$ajax",
+    value: function $ajax(options) {
+      var _this56 = this;
+
+      var xhr = new XMLHttpRequest();
+      xhr.overrideMimeType(this.mimeType);
+      xhr.onreadystatechange = function () {
+        if (xhr.readyState === XMLHttpRequest.DONE) {
+          if (xhr.status === 200) {
+            options.success(xhr);
+          } else {
+            options.failure(xhr);
+          }
+          _this56.runningRequests -= 1;
+          if (_this56.runningRequests <= 0) {
+            _this56.isLoading = false;
+          }
+        }
+      };
+      xhr.open(options.method, this.url, true);
+      if (typeof options.body !== "undefined") {
+        xhr.setRequestHeader("Content-Type", this.queryMimeType);
+        xhr.send(options.body);
+      } else {
+        xhr.send(null);
+      }
+      this.runningRequests += 1;
+      this.isLoading = true;
+    }
+  }, {
+    key: "$xhrReadResponse",
+    value: function $xhrReadResponse(xhr) {
+      var responseObject = void 0;
+      if (this.mimeType === "application/json" || this.mimeType === "text/json") {
+        responseObject = JSON.parse(xhr.responseText);
+      }
+      this.$updatePropertiesFromResponseObject(responseObject);
+    }
+  }, {
+    key: "$updatePropertiesFromResponseObject",
+    value: function $updatePropertiesFromResponseObject(responseObject) {
+      var QMLProperty = QmlWeb.QMLProperty;
+      for (var key in responseObject) {
+        if (responseObject.hasOwnProperty(key) && this.$hasProperty(key)) {
+          this.$properties[key].set(responseObject[key], QMLProperty.ReasonUser);
+        }
+      }
+    }
+  }, {
+    key: "$hasProperty",
+    value: function $hasProperty(name) {
+      return typeof this.$properties[name] !== "undefined";
+    }
+  }]);
+
+  return QmlWeb_RestModel;
+}(QtQuick_Item);
+
+QmlWeb_RestModel.properties = {
+  url: "string",
+  isLoading: "bool",
+  mimeType: { type: "string", initialValue: "application/json" },
+  queryMimeType: {
+    type: "string",
+    initialValue: "application/x-www-urlencoded"
+  }
+};
+QmlWeb_RestModel.signals = {
+  fetched: [],
+  saved: []
+};
+
+QmlWeb.registerQmlType(QmlWeb_RestModel);
+
+// eslint-disable-next-line no-undef
+
+var Qt_labs_settings_Settings = function (_QtQuick_Item3) {
+  _inherits(Qt_labs_settings_Settings, _QtQuick_Item3);
+
+  function Qt_labs_settings_Settings(meta) {
+    _classCallCheck(this, Qt_labs_settings_Settings);
+
+    var _this57 = _possibleConstructorReturn(this, (Qt_labs_settings_Settings.__proto__ || Object.getPrototypeOf(Qt_labs_settings_Settings)).call(this, meta));
+
+    if (typeof window.localStorage === "undefined") {
+      return _possibleConstructorReturn(_this57);
+    }
+
+    _this57.Component.completed.connect(_this57, _this57.Component$onCompleted);
+    return _this57;
+  }
+
+  _createClass(Qt_labs_settings_Settings, [{
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      this.$loadProperties();
+      this.$initializeProperties();
+    }
+  }, {
+    key: "$getKey",
+    value: function $getKey(attrName) {
+      return this.category + "/" + attrName;
+    }
+  }, {
+    key: "$loadProperties",
+    value: function $loadProperties() {
+      var _this58 = this;
+
+      this.$attributes.forEach(function (attrName) {
+        if (!_this58.$properties[attrName]) return;
+
+        var key = _this58.$getKey(attrName);
+        _this58[attrName] = localStorage.getItem(key);
+      });
+    }
+  }, {
+    key: "$initializeProperties",
+    value: function $initializeProperties() {
+      var _this59 = this;
+
+      this.$attributes.forEach(function (attrName) {
+        if (!_this59.$properties[attrName]) return;
+
+        var emitter = _this59;
+        var signalName = attrName + "Changed";
+
+        if (_this59.$properties[attrName].type === "alias") {
+          emitter = _this59.$context[_this59.$properties[attrName].val.objectName];
+          signalName = _this59.$properties[attrName].val.propertyName + "Changed";
+        }
+
+        emitter[signalName].connect(_this59, function () {
+          localStorage.setItem(_this59.$getKey(attrName), _this59[attrName]);
+        });
+      });
+    }
+  }]);
+
+  return Qt_labs_settings_Settings;
+}(QtQuick_Item);
+
+Qt_labs_settings_Settings.properties = {
+  category: "string"
+};
+
+QmlWeb.registerQmlType(Qt_labs_settings_Settings);
+
+// eslint-disable-next-line no-undef
+
+var QtGraphicalEffects_FastBlur = function (_QtQuick_Item4) {
+  _inherits(QtGraphicalEffects_FastBlur, _QtQuick_Item4);
+
+  function QtGraphicalEffects_FastBlur(meta) {
+    _classCallCheck(this, QtGraphicalEffects_FastBlur);
+
+    var _this60 = _possibleConstructorReturn(this, (QtGraphicalEffects_FastBlur.__proto__ || Object.getPrototypeOf(QtGraphicalEffects_FastBlur)).call(this, meta));
+
+    _this60.$previousSource = null;
+    _this60.$filterObject = undefined;
+
+    _this60.radiusChanged.connect(_this60, _this60.$onRadiusChanged);
+    _this60.sourceChanged.connect(_this60, _this60.$onSourceChanged);
+    return _this60;
+  }
+
+  _createClass(QtGraphicalEffects_FastBlur, [{
+    key: "$onRadiusChanged",
+    value: function $onRadiusChanged() {
+      this.$updateEffect(this.source);
+    }
+  }, {
+    key: "$onSourceChanged",
+    value: function $onSourceChanged() {
+      this.$updateEffect(this.source);
+    }
+  }, {
+    key: "$updateFilterObject",
+    value: function $updateFilterObject() {
+      this.$filterObject = {
+        transformType: "filter",
+        operation: "blur",
+        parameters: this.radius + "px"
+      };
+    }
+  }, {
+    key: "$updateEffect",
+    value: function $updateEffect(source) {
+      console.log("updating effect");
+      if (this.$previousSource) {
+        var index = this.$previousSource.transform.indexOf(this.$filterObject);
+        this.$previousSource.transform.splice(index, 1);
+        this.$previousSource.$updateTransform();
+      }
+      if (source && source.transform) {
+        this.$updateFilterObject();
+        console.log("updating effect:", this.$filterObject, source);
+        source.transform.push(this.$filterObject);
+        source.$updateTransform();
+        this.$previousSource = source;
+      } else {
+        this.$previousSource = null;
+      }
+    }
+  }]);
+
+  return QtGraphicalEffects_FastBlur;
+}(QtQuick_Item);
+
+QtGraphicalEffects_FastBlur.properties = {
+  radius: "real",
+  source: { type: "var", initialValue: null }
+};
+
+QmlWeb.registerQmlType(QtGraphicalEffects_FastBlur);
+
+// eslint-disable-next-line no-undef
+
+var QtGraphicalEffects_RectangularGlow = function (_QtQuick_Item5) {
+  _inherits(QtGraphicalEffects_RectangularGlow, _QtQuick_Item5);
+
+  function QtGraphicalEffects_RectangularGlow(meta) {
+    _classCallCheck(this, QtGraphicalEffects_RectangularGlow);
+
+    var _this61 = _possibleConstructorReturn(this, (QtGraphicalEffects_RectangularGlow.__proto__ || Object.getPrototypeOf(QtGraphicalEffects_RectangularGlow)).call(this, meta));
+
+    _this61.impl = document.createElement("div");
+    var style = _this61.impl.style;
+    style.pointerEvents = "none";
+    style.position = "absolute";
+    style.left = style.right = style.top = style.bottom = "0px";
+    style.border = "none";
+    style.backgroundColor = _this61.color.$css;
+    _this61.dom.appendChild(_this61.impl);
+
+    _this61.colorChanged.connect(_this61, _this61.$onColorChanged);
+    _this61.glowRadiusChanged.connect(_this61, _this61.$updateBoxShadow);
+    _this61.cornerRadiusChanged.connect(_this61, _this61.$updateBoxShadow);
+    _this61.widthChanged.connect(_this61, _this61.$updateBoxShadow);
+    _this61.heightChanged.connect(_this61, _this61.$updateBoxShadow);
+    _this61.spreadChanged.connect(_this61, _this61.$onSpreadChanged);
+    return _this61;
+  }
+
+  _createClass(QtGraphicalEffects_RectangularGlow, [{
+    key: "$onColorChanged",
+    value: function $onColorChanged(newVal) {
+      this.impl.style.backgroundColor = newVal.$css;
+      this.$updateBoxShadow();
+    }
+  }, {
+    key: "$onSpreadChanged",
+    value: function $onSpreadChanged(newVal) {
+      if (newVal > 1) {
+        this.spread = 1;
+      } else if (newVal < 0) {
+        this.spread = 0;
+      }
+      this.$updateBoxShadow();
+    }
+  }, {
+    key: "$updateBoxShadow",
+    value: function $updateBoxShadow() {
+      var color = this.color,
+          glowRadius = this.glowRadius,
+          cornerRadius = this.cornerRadius,
+          spread = this.spread,
+          width = this.width,
+          height = this.height;
+
+      var style = this.impl.style;
+
+      // Calculate boxShadow
+      var totle = glowRadius + cornerRadius * (1 - spread);
+      var glow = (1 - spread) * totle;
+      var blur_radius = glow * 0.64;
+      var spread_radius = totle - blur_radius;
+      var glow2 = glowRadius / 5;
+      var blur_radius_2 = glow2 * 0.8;
+      var spread_radius_2 = glow2 - blur_radius_2;
+
+      style.boxShadow = color + " 0px 0px " + blur_radius + "px " + spread_radius + "px," + (color + " 0px 0px " + blur_radius_2 + "px " + spread_radius_2 + "px");
+
+      // Calculate glow css
+      var spread_cornerR = cornerRadius * (1 - spread);
+      var rest_cornerR = cornerRadius - spread_cornerR;
+      var xScale = (width - spread_cornerR / 4) / width;
+      var yScale = (height - spread_cornerR / 4) / height;
+
+      style.width = width - spread_cornerR + "px";
+      style.height = height - spread_cornerR + "px";
+      style.top = spread_cornerR / 2 + "px";
+      style.left = spread_cornerR / 2 + "px";
+      style.filter = "blur(" + spread_cornerR / 2 + "px)";
+      style.borderRadius = rest_cornerR / 2 + "px";
+      style.transform = "scale(" + xScale + "," + yScale + ")";
+    }
+  }]);
+
+  return QtGraphicalEffects_RectangularGlow;
+}(QtQuick_Item);
+
+QtGraphicalEffects_RectangularGlow.properties = {
+  cached: "bool",
+  color: { type: "color", initialValue: "white" },
+  cornerRadius: "real",
+  glowRadius: "real",
+  spread: "real"
+};
+
+QmlWeb.registerQmlType(QtGraphicalEffects_RectangularGlow);
+
+// eslint-disable-next-line no-undef
+
+var QtMobility_GeoLocation = function (_QtQuick_Item6) {
+  _inherits(QtMobility_GeoLocation, _QtQuick_Item6);
+
+  function QtMobility_GeoLocation(meta) {
+    _classCallCheck(this, QtMobility_GeoLocation);
+
+    var _this62 = _possibleConstructorReturn(this, (QtMobility_GeoLocation.__proto__ || Object.getPrototypeOf(QtMobility_GeoLocation)).call(this, meta));
+
+    if (!navigator.geolocation) {
+      return _possibleConstructorReturn(_this62);
+    }
+
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      return _this62.$updatePosition(pos);
+    });
+    navigator.geolocation.watchPosition(function (pos) {
+      return _this62.$updatePosition(pos);
+    });
+    return _this62;
+  }
+
+  _createClass(QtMobility_GeoLocation, [{
+    key: "$updatePosition",
+    value: function $updatePosition(position) {
+      this.accuracy = position.coords.accuracy;
+      this.altitude = position.coords.altitude;
+      this.altitudeAccuracy = position.coords.altitudeAccuracy;
+      this.heading = position.coords.heading;
+      this.latitude = position.coords.latitude;
+      this.longitude = position.coords.longitude;
+      this.speed = position.coords.speed;
+      this.timestamp = position.timestamp;
+    }
+  }]);
+
+  return QtMobility_GeoLocation;
+}(QtQuick_Item);
+
+QtMobility_GeoLocation.properties = {
+  accuracy: "double",
+  altitude: "double",
+  altitudeAccuracy: "double",
+  heading: "double",
+  latitude: "double",
+  longitude: "double",
+  speed: "double",
+  timestamp: "date",
+  label: "string"
+};
+
+QmlWeb.registerQmlType(QtMobility_GeoLocation);
+
+// eslint-disable-next-line no-undef
+
+var QtMultimedia_Video = function (_QtQuick_Item7) {
+  _inherits(QtMultimedia_Video, _QtQuick_Item7);
+
+  function QtMultimedia_Video(meta) {
+    _classCallCheck(this, QtMultimedia_Video);
+
+    var _this63 = _possibleConstructorReturn(this, (QtMultimedia_Video.__proto__ || Object.getPrototypeOf(QtMultimedia_Video)).call(this, meta));
+
+    _this63.$runningEventListener = 0;
+
+    _this63.impl = document.createElement("video");
+    _this63.impl.style.width = _this63.impl.style.height = "100%";
+    _this63.impl.style.margin = "0";
+    _this63.dom.appendChild(_this63.impl);
+
+    _this63.volume = _this63.impl.volume;
+    _this63.duration = _this63.impl.duration;
+
+    _this63.impl.addEventListener("play", function () {
+      _this63.playing();
+      _this63.playbackState = _this63.MediaPlayer.PlayingState;
+    });
+
+    _this63.impl.addEventListener("pause", function () {
+      _this63.paused();
+      _this63.playbackState = _this63.MediaPlayer.PausedState;
+    });
+
+    _this63.impl.addEventListener("timeupdate", function () {
+      _this63.$runningEventListener++;
+      _this63.position = _this63.impl.currentTime * 1000;
+      _this63.$runningEventListener--;
+    });
+
+    _this63.impl.addEventListener("ended", function () {
+      _this63.stopped();
+      _this63.playbackState = _this63.MediaPlayer.StoppedState;
+    });
+
+    _this63.impl.addEventListener("progress", function () {
+      if (_this63.impl.buffered.length > 0) {
+        _this63.progress = _this63.impl.buffered.end(0) / _this63.impl.duration;
+        _this63.status = _this63.progress < 1 ? _this63.MediaPlayer.Buffering : _this63.MediaPlayer.Buffered;
+      }
+    });
+
+    _this63.impl.addEventListener("stalled", function () {
+      _this63.status = _this63.MediaPlayer.Stalled;
+    });
+
+    _this63.impl.addEventListener("canplaythrough", function () {
+      _this63.status = _this63.MediaPlayer.Buffered;
+    });
+
+    _this63.impl.addEventListener("loadstart", function () {
+      _this63.status = _this63.MediaPlayer.Loading;
+    });
+
+    _this63.impl.addEventListener("durationchanged", function () {
+      _this63.duration = _this63.impl.duration;
+    });
+
+    _this63.impl.addEventListener("volumechanged", function () {
+      _this63.$runningEventListener++;
+      _this63.volume = _this63.impl.volume;
+      _this63.$runningEventListener--;
+    });
+
+    _this63.impl.addEventListener("suspend", function () {
+      _this63.error |= _this63.MediaPlayer.NetworkError;
+    });
+
+    _this63.impl.addEventListener("error", function () {
+      _this63.error |= _this63.MediaPlayer.ResourceError;
+    });
+
+    _this63.impl.addEventListener("ratechange", function () {
+      _this63.$runningEventListener++;
+      _this63.playbackRate = _this63.impl.playbackRate;
+      _this63.$runningEventListener--;
+    });
+
+    _this63.autoPlayChanged.connect(_this63, _this63.$onAutoPlayChanged);
+    _this63.sourceChanged.connect(_this63, _this63.$onSourceChanged);
+    _this63.positionChanged.connect(_this63, _this63.$onPositionChanged);
+    _this63.volumeChanged.connect(_this63, _this63.$onVolumeChanged);
+    _this63.playbackRateChanged.connect(_this63, _this63.$onPlaybackRateChanged);
+    _this63.mutedChanged.connect(_this63, _this63.$onMutedChanged);
+    _this63.fillModeChanged.connect(_this63, _this63.$onFillModeChanged);
+    return _this63;
+  }
+
+  _createClass(QtMultimedia_Video, [{
+    key: "$onAutoPlayChanged",
+    value: function $onAutoPlayChanged(newVal) {
+      this.impl.autoplay = newVal;
+    }
+  }, {
+    key: "$onSourceChanged",
+    value: function $onSourceChanged(source) {
+      var parts = source.split(".");
+      var extension = parts[parts.length - 1].toLowerCase();
+      var mime = this.mimetypeFromExtension(extension);
+      this.impl.src = source;
+      if (!this.impl.canPlayType(mime)) {
+        this.error |= this.MediaPlayer.FormatError;
+      }
+    }
+  }, {
+    key: "$onPositionChanged",
+    value: function $onPositionChanged(currentTime) {
+      if (this.$runningEventListener > 0) return;
+      this.impl.currentTime = currentTime / 1000;
+    }
+  }, {
+    key: "$onVolumeChanged",
+    value: function $onVolumeChanged(volume) {
+      if (this.$runningEventListener > 0) return;
+      this.impl.volume = volume;
+    }
+  }, {
+    key: "$onPlaybackRateChanged",
+    value: function $onPlaybackRateChanged(playbackRate) {
+      if (this.$runningEventListener > 0) return;
+      this.impl.playbackRate = playbackRate;
+    }
+  }, {
+    key: "$onMutedChanged",
+    value: function $onMutedChanged(newValue) {
+      if (newValue) {
+        this.$volulmeBackup = this.impl.volume;
+        this.volume = 0;
+      } else {
+        this.volume = this.$volumeBackup;
+      }
+    }
+  }, {
+    key: "$onFillModeChanged",
+    value: function $onFillModeChanged(newValue) {
+      switch (newValue) {
+        case this.VideoOutput.Stretch:
+          this.impl.style.objectFit = "fill";
+          break;
+        case this.VideoOutput.PreserveAspectFit:
+          this.impl.style.objectFit = "";
+          break;
+        case this.VideoOutput.PreserveAspectCrop:
+          this.impl.style.objectFit = "cover";
+          break;
+      }
+    }
+  }, {
+    key: "pause",
+    value: function pause() {
+      this.impl.pause();
+    }
+  }, {
+    key: "play",
+    value: function play() {
+      this.impl.play();
+    }
+  }, {
+    key: "seek",
+    value: function seek(offset) {
+      this.impl.currentTime = offset * 1000;
+    }
+  }, {
+    key: "stop",
+    value: function stop() {}
+  }, {
+    key: "mimetypeFromExtension",
+    value: function mimetypeFromExtension(extension) {
+      var mimetypes = {
+        ogg: "video/ogg",
+        ogv: "video/ogg",
+        ogm: "video/ogg",
+        mp4: "video/mp4",
+        webm: "video/webm"
+      };
+      return mimetypes[extension] || "";
+    }
+  }]);
+
+  return QtMultimedia_Video;
+}(QtQuick_Item);
+
+QtMultimedia_Video.versions = /^5\./;
+QtMultimedia_Video.enums = {
+  MediaPlayer: {
+    Available: 0, Busy: 2, Unavailable: 1, ResourceMissing: 3,
+
+    NoError: 0, ResourceError: 1, FormatError: 2, NetworkError: 4,
+    AccessDenied: 8, ServiceMissing: 16,
+
+    StoppedState: 0, PlayingState: 1, PausedState: 2,
+
+    NoMedia: 0, Loading: 1, Loaded: 2, Buffering: 4, Stalled: 8,
+    EndOfMedia: 16, InvalidMedia: 32, UnknownStatus: 64
   },
-  defaultProperty: "$items"
-}, function () {
-  function _class33(meta) {
-    var _this28 = this;
+  VideoOutput: { PreserveAspectFit: 0, PreserveAspectCrop: 1, Stretch: 2 }
+};
+QtMultimedia_Video.properties = {
+  audioRole: "enum", // TODO
+  autoLoad: { type: "bool", initialValue: true },
+  autoPlay: "bool",
+  availability: "enum", // MediaPlayer.Available
+  bufferProgress: "real",
+  duration: "int",
+  error: "enum", // MediaPlayer.NoError
+  errorString: "string",
+  fillMode: "enum", // VideoOutput.PreserveAspectFit
+  hasAudio: "bool",
+  hasVideo: "bool",
+  muted: "bool",
+  orientation: "int",
+  playbackRate: { type: "real", initialValue: 1 },
+  playbackState: "enum", // MediaPlayer.StoppedState
+  position: "int",
+  seekable: "bool",
+  source: "url",
+  status: "enum", // MediaPlayer.NoMedia
+  volume: "real"
+};
+QtMultimedia_Video.signals = {
+  paused: [],
+  playing: [],
+  stopped: []
+};
 
-    _classCallCheck(this, _class33);
+QmlWeb.registerQmlType(QtMultimedia_Video);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.$firstItem = true;
-    this.$itemsChanged.connect(this, this.$on$itemsChanged);
-    this.$model = new QmlWeb.JSItemModel();
-    this.$model.data = function (index, role) {
-      return _this28.$items[index][role];
-    };
-    this.$model.rowCount = function () {
-      return _this28.$items.length;
-    };
+var QtMultimedia_VideoOutput = function (_QtQuick_Item8) {
+  _inherits(QtMultimedia_VideoOutput, _QtQuick_Item8);
+
+  function QtMultimedia_VideoOutput() {
+    _classCallCheck(this, QtMultimedia_VideoOutput);
+
+    return _possibleConstructorReturn(this, (QtMultimedia_VideoOutput.__proto__ || Object.getPrototypeOf(QtMultimedia_VideoOutput)).apply(this, arguments));
   }
 
-  _createClass(_class33, [{
+  return QtMultimedia_VideoOutput;
+}(QtQuick_Item);
+
+QtMultimedia_VideoOutput.versions = /^5\./;
+QtMultimedia_VideoOutput.enums = {
+  VideoOutput: { PreserveAspectFit: 0, PreserveAspectCrop: 1, Stretch: 2 }
+};
+QtMultimedia_VideoOutput.properties = {
+  autoOrientation: "bool",
+  contentRect: "rect",
+  fillMode: "enum", // VideoOutput.PreserveAspectFit
+  filters: "list",
+  orientation: "int",
+  source: "variant",
+  sourceRect: "rect"
+};
+
+QmlWeb.registerQmlType(QtMultimedia_VideoOutput);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_Control = function (_QtQuick_Item9) {
+  _inherits(QtQuick_Controls_2_Control, _QtQuick_Item9);
+
+  function QtQuick_Controls_2_Control() {
+    _classCallCheck(this, QtQuick_Controls_2_Control);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_Control.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_Control)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_Control;
+}(QtQuick_Item);
+
+QtQuick_Controls_2_Control.versions = /^2\./;
+QtQuick_Controls_2_Control.properties = {
+  availableHeight: "real",
+  availableWidth: "real",
+  background: "Item",
+  bottomPadding: "real",
+  contentItem: "Item",
+  focusPolicy: "enum",
+  focusReason: "enum",
+  font: "font",
+  hoverEnabled: "bool",
+  hovered: "bool",
+  leftPadding: "real",
+  locale: "Locale",
+  mirrored: "bool",
+  padding: "real",
+  palette: "palette",
+  rightPadding: "real",
+  spacing: "real",
+  topPadding: "real",
+  visualFocus: "bool",
+  wheelEnabled: "bool"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_Control);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_AbstractButton = function (_QtQuick_Controls_2_C) {
+  _inherits(QtQuick_Controls_2_AbstractButton, _QtQuick_Controls_2_C);
+
+  function QtQuick_Controls_2_AbstractButton(meta) {
+    _classCallCheck(this, QtQuick_Controls_2_AbstractButton);
+
+    var _this66 = _possibleConstructorReturn(this, (QtQuick_Controls_2_AbstractButton.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_AbstractButton)).call(this, meta));
+
+    _this66.icon = new QmlWeb.QObject(_this66);
+    QmlWeb.createProperties(_this66.icon, {
+      name: "string",
+      source: "url",
+      width: "int",
+      height: "int",
+      color: "color"
+    });
+
+    // TODO
+    return _this66;
+  }
+
+  return QtQuick_Controls_2_AbstractButton;
+}(QtQuick_Controls_2_Control);
+
+QtQuick_Controls_2_AbstractButton.versions = /^2\./;
+QtQuick_Controls_2_AbstractButton.properties = {
+  action: "Action",
+  autoExclusive: "bool",
+  checkable: "bool",
+  checked: "bool",
+  display: "enum",
+  // icon is defined manually
+  down: "bool",
+  indicator: "Item",
+  pressed: "bool",
+  text: "string"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_AbstractButton);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_Container = function (_QtQuick_Controls_2_C2) {
+  _inherits(QtQuick_Controls_2_Container, _QtQuick_Controls_2_C2);
+
+  function QtQuick_Controls_2_Container(meta) {
+    _classCallCheck(this, QtQuick_Controls_2_Container);
+
+    var _this67 = _possibleConstructorReturn(this, (QtQuick_Controls_2_Container.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_Container)).call(this, meta));
+
+    _this67.widthChanged.connect(_this67, _this67.layoutChildren);
+    _this67.heightChanged.connect(_this67, _this67.layoutChildren);
+    _this67.childrenChanged.connect(_this67, _this67.layoutChildren);
+    _this67.childrenChanged.connect(_this67, _this67.$onChildrenChanged);
+    _this67.layoutChildren();
+    return _this67;
+  }
+
+  _createClass(QtQuick_Controls_2_Container, [{
+    key: "$onChildrenChanged",
+    value: function $onChildrenChanged() {
+      var flags = QmlWeb.Signal.UniqueConnection;
+      for (var i = 0; i < this.children.length; i++) {
+        var child = this.children[i];
+        child.widthChanged.connect(this, this.layoutChildren, flags);
+        child.heightChanged.connect(this, this.layoutChildren, flags);
+        child.visibleChanged.connect(this, this.layoutChildren, flags);
+      }
+    }
+  }, {
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      // noop, defined in individual positioners
+    }
+  }]);
+
+  return QtQuick_Controls_2_Container;
+}(QtQuick_Controls_2_Control);
+
+QtQuick_Controls_2_Container.versions = /^2\./;
+QtQuick_Controls_2_Container.properties = {
+  contentChildren: "list",
+  contentData: "list",
+  contentModel: "model",
+  count: "int",
+  currentIndex: "int",
+  currentItem: "Item"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_Container);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_Page = function (_QtQuick_Controls_2_C3) {
+  _inherits(QtQuick_Controls_2_Page, _QtQuick_Controls_2_C3);
+
+  function QtQuick_Controls_2_Page() {
+    _classCallCheck(this, QtQuick_Controls_2_Page);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_Page.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_Page)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_Page;
+}(QtQuick_Controls_2_Control);
+
+QtQuick_Controls_2_Page.versions = /^2\./;
+QtQuick_Controls_2_Page.properties = {
+  contentChildren: "list",
+  contentData: "list",
+  contentHeight: "real",
+  contentWidth: "real",
+  footer: "Item",
+  header: "Item",
+  title: "string"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_Page);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_SwipeView = function (_QtQuick_Controls_2_C4) {
+  _inherits(QtQuick_Controls_2_SwipeView, _QtQuick_Controls_2_C4);
+
+  function QtQuick_Controls_2_SwipeView() {
+    _classCallCheck(this, QtQuick_Controls_2_SwipeView);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_SwipeView.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_SwipeView)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Controls_2_SwipeView, [{
+    key: "layoutChildren",
+
+
+    // TODO
+
+    value: function layoutChildren() {
+      var pos = 0;
+      for (var i = 0; i < this.children.length; i++) {
+        var child = this.children[i];
+        if (!child.visible) continue;
+        child.height = this.height;
+        child.width = this.width;
+        child.x = pos;
+        pos += child.width;
+      }
+    }
+  }]);
+
+  return QtQuick_Controls_2_SwipeView;
+}(QtQuick_Controls_2_Container);
+
+QtQuick_Controls_2_SwipeView.versions = /^2\./;
+QtQuick_Controls_2_SwipeView.properties = {
+  horizontal: "bool",
+  interactive: "bool",
+  orientation: "enum",
+  vertical: "bool"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_SwipeView);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_TabBar = function (_QtQuick_Controls_2_C5) {
+  _inherits(QtQuick_Controls_2_TabBar, _QtQuick_Controls_2_C5);
+
+  function QtQuick_Controls_2_TabBar() {
+    _classCallCheck(this, QtQuick_Controls_2_TabBar);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_TabBar.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_TabBar)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_TabBar;
+}(QtQuick_Controls_2_Container);
+
+QtQuick_Controls_2_TabBar.versions = /^2\./;
+QtQuick_Controls_2_TabBar.properties = {
+  contentHeight: "real",
+  contentWidth: "real",
+  position: "enum"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_TabBar);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_TabButton = function (_QtQuick_Controls_2_A) {
+  _inherits(QtQuick_Controls_2_TabButton, _QtQuick_Controls_2_A);
+
+  function QtQuick_Controls_2_TabButton() {
+    _classCallCheck(this, QtQuick_Controls_2_TabButton);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_TabButton.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_TabButton)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_TabButton;
+}(QtQuick_Controls_2_AbstractButton);
+
+QtQuick_Controls_2_TabButton.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_TabButton);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_Button = function (_QtQuick_Item10) {
+  _inherits(QtQuick_Controls_Button, _QtQuick_Item10);
+
+  function QtQuick_Controls_Button(meta) {
+    _classCallCheck(this, QtQuick_Controls_Button);
+
+    var _this72 = _possibleConstructorReturn(this, (QtQuick_Controls_Button.__proto__ || Object.getPrototypeOf(QtQuick_Controls_Button)).call(this, meta));
+
+    _this72.Component.completed.connect(_this72, _this72.Component$onCompleted);
+    _this72.textChanged.connect(_this72, _this72.$onTextChanged);
+    _this72.enabledChanged.connect(_this72, _this72.$onEnabledChanged);
+
+    var button = _this72.impl = document.createElement("button");
+    button.style.pointerEvents = "auto";
+    _this72.dom.appendChild(button);
+
+    button.onclick = function () {
+      _this72.clicked();
+    };
+    return _this72;
+  }
+
+  _createClass(QtQuick_Controls_Button, [{
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      this.implicitWidth = this.impl.offsetWidth;
+      this.implicitHeight = this.impl.offsetHeight;
+    }
+  }, {
+    key: "$onTextChanged",
+    value: function $onTextChanged(newVal) {
+      this.impl.textContent = newVal;
+      //TODO: Replace those statically sized borders
+      this.implicitWidth = this.impl.offsetWidth;
+      this.implicitHeight = this.impl.offsetHeight;
+    }
+  }, {
+    key: "$onEnabledChanged",
+    value: function $onEnabledChanged(newVal) {
+      this.impl.disabled = !newVal;
+    }
+  }]);
+
+  return QtQuick_Controls_Button;
+}(QtQuick_Item);
+
+QtQuick_Controls_Button.properties = {
+  text: "string",
+  enabled: { type: "bool", initialValue: true }
+};
+QtQuick_Controls_Button.signals = {
+  clicked: []
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_Button);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_CheckBox = function (_QtQuick_Item11) {
+  _inherits(QtQuick_Controls_CheckBox, _QtQuick_Item11);
+
+  function QtQuick_Controls_CheckBox(meta) {
+    _classCallCheck(this, QtQuick_Controls_CheckBox);
+
+    var _this73 = _possibleConstructorReturn(this, (QtQuick_Controls_CheckBox.__proto__ || Object.getPrototypeOf(QtQuick_Controls_CheckBox)).call(this, meta));
+
+    _this73.impl = document.createElement("label");
+    _this73.impl.style.pointerEvents = "auto";
+
+    var checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.style.verticalAlign = "text-bottom";
+    checkbox.addEventListener("change", function () {
+      _this73.checked = checkbox.checked;
+    });
+    _this73.impl.appendChild(checkbox);
+
+    var span = document.createElement("span");
+    _this73.impl.appendChild(span);
+
+    _this73.dom.appendChild(_this73.impl);
+
+    _this73.Component.completed.connect(_this73, _this73.Component$onCompleted);
+    _this73.textChanged.connect(_this73, _this73.$onTextChanged);
+    _this73.colorChanged.connect(_this73, _this73.$onColorChanged);
+    _this73.checkedChanged.connect(_this73, _this73.$onCheckedChanged);
+    return _this73;
+  }
+
+  _createClass(QtQuick_Controls_CheckBox, [{
+    key: "$onTextChanged",
+    value: function $onTextChanged(newVal) {
+      this.impl.children[1].innerHTML = newVal;
+      this.implicitHeight = this.impl.offsetHeight;
+      this.implicitWidth = this.impl.offsetWidth > 0 ? this.impl.offsetWidth + 4 : 0;
+    }
+  }, {
+    key: "$onColorChanged",
+    value: function $onColorChanged(newVal) {
+      this.impl.children[1].style.color = newVal.$css;
+    }
+  }, {
+    key: "$onCheckedChanged",
+    value: function $onCheckedChanged() {
+      this.impl.children[0].checked = this.checked;
+    }
+  }, {
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      this.implicitHeight = this.impl.offsetHeight;
+      this.implicitWidth = this.impl.offsetWidth > 0 ? this.impl.offsetWidth + 4 : 0;
+    }
+  }]);
+
+  return QtQuick_Controls_CheckBox;
+}(QtQuick_Item);
+
+QtQuick_Controls_CheckBox.properties = {
+  text: "string",
+  font: "font",
+  checked: "bool",
+  color: "color"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_CheckBox);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_ComboBox = function (_QtQuick_Item12) {
+  _inherits(QtQuick_Controls_ComboBox, _QtQuick_Item12);
+
+  function QtQuick_Controls_ComboBox(meta) {
+    _classCallCheck(this, QtQuick_Controls_ComboBox);
+
+    var _this74 = _possibleConstructorReturn(this, (QtQuick_Controls_ComboBox.__proto__ || Object.getPrototypeOf(QtQuick_Controls_ComboBox)).call(this, meta));
+
+    _this74.dom.style.pointerEvents = "auto";
+    _this74.name = "QMLComboBox";
+
+    // TODO change innerHTML to DOM
+    _this74.dom.innerHTML = "<select></select>";
+    _this74.impl = _this74.dom.firstChild;
+
+    _this74.Component.completed.connect(_this74, _this74.Component$onCompleted);
+    _this74.modelChanged.connect(_this74, _this74.$onModelChanged);
+    _this74.currentIndexChanged.connect(_this74, _this74.$onCurrentIndexChanged);
+    _this74.heightChanged.connect(_this74, _this74.$onHeightChanged);
+    _this74.widthChanged.connect(_this74, _this74.$onWidthChanged);
+
+    _this74.dom.onclick = function () {
+      var index = _this74.dom.firstChild.selectedIndex;
+      _this74.currentIndex = index;
+      _this74.currentText = _this74.model[index];
+      _this74.accepted();
+      _this74.activated(index);
+    };
+    return _this74;
+  }
+
+  _createClass(QtQuick_Controls_ComboBox, [{
+    key: "find",
+    value: function find(text) {
+      return this.model.indexOf(text);
+    }
+  }, {
+    key: "selectAll",
+    value: function selectAll() {
+      // TODO
+    }
+  }, {
+    key: "textAt",
+    value: function textAt(index) {
+      return this.model[index];
+    }
+  }, {
+    key: "$updateImpl",
+    value: function $updateImpl() {
+      this.count = this.model.length;
+
+      var k = this.count;var m = this.model;
+
+      this.impl.options.length = k;
+      for (var i = 0; i < k; i++) {
+        this.impl.options[i] = new Option(m[i]);
+      }
+
+      // should call this, because width()/heights() invoke updateV(H)Geometry,
+      // which in turn sets valid $useImplicitHeight flag
+      var h = this.height;var w = this.width;
+
+      this.implicitWidth = this.impl.offsetWidth;
+      this.implicitHeight = this.impl.offsetHeight;
+
+      this.$onHeightChanged(h);
+      this.$onWidthChanged(w);
+
+      this.impl.selectedIndex = this.currentIndex;
+      this.$updateCurrentText();
+    }
+  }, {
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      this.$updateImpl();
+    }
+  }, {
+    key: "$onModelChanged",
+    value: function $onModelChanged() {
+      this.$updateImpl();
+    }
+  }, {
+    key: "$onCurrentIndexChanged",
+    value: function $onCurrentIndexChanged() {
+      var i = this.currentIndex;
+      if (this.impl.selectedIndex !== i) {
+        this.impl.selectedIndex = i;
+        this.$updateCurrentText();
+        this.activated(i);
+      }
+    }
+  }, {
+    key: "$updateCurrentText",
+    value: function $updateCurrentText() {
+      if (typeof this.currentIndex === "undefined" || !this.model) {
+        this.currentText = undefined;
+      } else if (this.currentIndex >= 0 && this.currentIndex < this.model.length) {
+        this.currentText = this.model[this.currentIndex];
+      }
+    }
+  }, {
+    key: "$onHeightChanged",
+    value: function $onHeightChanged() {
+      if (this.height > 0 && this.impl && this.height !== this.impl.offsetHeight) {
+        this.impl.style.height = this.height + "px";
+      }
+    }
+  }, {
+    key: "$onWidthChanged",
+    value: function $onWidthChanged() {
+      if (this.width > 0 && this.impl && this.width !== this.impl.offsetWidth) {
+        this.impl.style.width = this.width + "px";
+      }
+    }
+  }]);
+
+  return QtQuick_Controls_ComboBox;
+}(QtQuick_Item);
+
+QtQuick_Controls_ComboBox.properties = {
+  count: "int",
+  currentIndex: "int",
+  currentText: "string",
+  menu: { type: "array", initialValue: [] },
+  model: { type: "array", initialValue: [] },
+  pressed: "bool"
+};
+QtQuick_Controls_ComboBox.signals = {
+  accepted: [],
+  activated: [{ type: "int", name: "index" }]
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_ComboBox);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_ScrollView = function (_QtQuick_Item13) {
+  _inherits(QtQuick_Controls_ScrollView, _QtQuick_Item13);
+
+  function QtQuick_Controls_ScrollView(meta) {
+    _classCallCheck(this, QtQuick_Controls_ScrollView);
+
+    var _this75 = _possibleConstructorReturn(this, (QtQuick_Controls_ScrollView.__proto__ || Object.getPrototypeOf(QtQuick_Controls_ScrollView)).call(this, meta));
+
+    _this75.css.pointerEvents = "auto";
+    _this75.setupFocusOnDom(_this75.dom);
+
+    _this75.contentItemChanged.connect(_this75, _this75.$onContentItemChanged);
+    _this75.flickableItemChanged.connect(_this75, _this75.$onFlickableItemChanged);
+    _this75.viewportChanged.connect(_this75, _this75.$onViewportChanged);
+    _this75.frameVisibleChanged.connect(_this75, _this75.$onFrameVisibleChanged);
+    _this75.highlightOnFocusChanged.connect(_this75, _this75.$onHighlightOnFocusChanged);
+    _this75.horizontalScrollBarPolicyChanged.connect(_this75, _this75.$onHorizontalScrollBarPolicyChanged);
+    _this75.verticalScrollBarPolicyChanged.connect(_this75, _this75.$onVerticalScrollBarPolicyChanged);
+    _this75.styleChanged.connect(_this75, _this75.$onStyleChanged);
+    _this75.childrenChanged.connect(_this75, _this75.$onChildrenChanged);
+    _this75.focusChanged.connect(_this75, _this75.$onFocusChanged);
+
+    _this75.width = _this75.implicitWidth = 240; // default QML ScrollView width
+    _this75.height = _this75.implicitHeight = 150; // default QML ScrollView height
+    _this75.width = _this75.implicitWidth;
+    _this75.height = _this75.implicitHeight;
+
+    var Qt = QmlWeb.Qt;
+    _this75.contentItem = undefined;
+    _this75.flickableItem = undefined;
+    _this75.viewport = undefined;
+    _this75.frameVisible = false;
+    _this75.highlightOnFocus = false;
+
+    _this75.verticalScrollBarPolicy = Qt.ScrollBarAsNeeded;
+    _this75.horizontalScrollBarPolicy = Qt.ScrollBarAsNeeded;
+    _this75.style = undefined;
+
+    _this75.$onVerticalScrollBarPolicyChanged(_this75.verticalScrollBarPolicy);
+    _this75.$onHorizontalScrollBarPolicyChanged(_this75.horizontalScrollBarPolicy);
+    return _this75;
+  }
+
+  _createClass(QtQuick_Controls_ScrollView, [{
+    key: "$onContentItemChanged",
+    value: function $onContentItemChanged(newItem) {
+      if (newItem) {
+        newItem.parent = this;
+      }
+    }
+  }, {
+    key: "$onFlickableItemChanged",
+    value: function $onFlickableItemChanged() {}
+  }, {
+    key: "$onHighlightOnFocusChanged",
+    value: function $onHighlightOnFocusChanged() {}
+  }, {
+    key: "$onViewportChanged",
+    value: function $onViewportChanged() {}
+  }, {
+    key: "$onFocusChanged",
+    value: function $onFocusChanged(focus) {
+      this.css.outline = this.highlight && focus ? "outline: lightblue solid 2px;" : "";
+    }
+  }, {
+    key: "$onFrameVisibleChanged",
+    value: function $onFrameVisibleChanged(visible) {
+      this.css.border = visible ? "1px solid gray" : "hidden";
+    }
+  }, {
+    key: "$onHorizontalScrollBarPolicyChanged",
+    value: function $onHorizontalScrollBarPolicyChanged(newPolicy) {
+      this.css.overflowX = this.$scrollBarPolicyToCssOverflow(newPolicy);
+    }
+  }, {
+    key: "$onVerticalScrollBarPolicyChanged",
+    value: function $onVerticalScrollBarPolicyChanged(newPolicy) {
+      this.css.overflowY = this.$scrollBarPolicyToCssOverflow(newPolicy);
+    }
+  }, {
+    key: "$onStyleChanged",
+    value: function $onStyleChanged() {}
+  }, {
+    key: "$onChildrenChanged",
+    value: function $onChildrenChanged() {
+      if (typeof this.contentItem === "undefined" && this.children.length === 1) {
+        this.contentItem = this.children[0];
+      }
+    }
+  }, {
+    key: "$scrollBarPolicyToCssOverflow",
+    value: function $scrollBarPolicyToCssOverflow(policy) {
+      var Qt = QmlWeb.Qt;
+      switch (policy) {
+        case Qt.ScrollBarAsNeeded:
+          return "auto";
+        case Qt.ScrollBarAlwaysOff:
+          return "hidden";
+        case Qt.ScrollBarAlwaysOn:
+          return "scroll";
+      }
+      return "auto";
+    }
+  }]);
+
+  return QtQuick_Controls_ScrollView;
+}(QtQuick_Item);
+
+QtQuick_Controls_ScrollView.properties = {
+  contentItem: "Item",
+  flickableItem: "Item", // TODO  0) implement it  1) make it read-only
+  viewport: "Item", // TODO
+  frameVisible: "bool",
+  highlightOnFocus: "bool", // TODO test
+  verticalScrollBarPolicy: "enum",
+  horizontalScrollBarPolicy: "enum",
+  style: "Component" // TODO
+};
+QtQuick_Controls_ScrollView.defaultProperty = "contentItem";
+
+QmlWeb.registerQmlType(QtQuick_Controls_ScrollView);
+
+/**
+ *
+ * TextField is used to accept a line of text input.
+ * Input constraints can be placed on a TextField item
+ * (for example, through a validator or inputMask).
+ * Setting echoMode to an appropriate value enables TextField
+ * to be used for a password input field.
+ *
+ * Valid entries for echoMode and alignment are defined in TextInput.
+ *
+ */
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_TextField = function (_QtQuick_Item14) {
+  _inherits(QtQuick_Controls_TextField, _QtQuick_Item14);
+
+  function QtQuick_Controls_TextField(meta) {
+    _classCallCheck(this, QtQuick_Controls_TextField);
+
+    var _this76 = _possibleConstructorReturn(this, (QtQuick_Controls_TextField.__proto__ || Object.getPrototypeOf(QtQuick_Controls_TextField)).call(this, meta));
+
+    var input = _this76.impl = document.createElement("input");
+    input.type = "text";
+    input.disabled = true;
+    input.style.pointerEvents = "auto";
+    input.style.margin = "0";
+    input.style.width = "100%";
+    _this76.dom.appendChild(input);
+    _this76.setupFocusOnDom(input);
+    input.disabled = false;
+
+    _this76.Component.completed.connect(_this76, _this76.Component$onCompleted);
+    _this76.textChanged.connect(_this76, _this76.$onTextChanged);
+    _this76.echoModeChanged.connect(_this76, _this76.$onEchoModeChanged);
+    _this76.maximumLengthChanged.connect(_this76, _this76.$onMaximumLengthChanged);
+    _this76.readOnlyChanged.connect(_this76, _this76.$onReadOnlyChanged);
+    _this76.Keys.pressed.connect(_this76, _this76.Keys$onPressed);
+
+    _this76.impl.addEventListener("input", function () {
+      return _this76.$updateValue();
+    });
+    return _this76;
+  }
+
+  _createClass(QtQuick_Controls_TextField, [{
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      this.implicitWidth = this.impl.offsetWidth;
+      this.implicitHeight = this.impl.offsetHeight;
+    }
+  }, {
+    key: "$onTextChanged",
+    value: function $onTextChanged(newVal) {
+      // See TextInput for comments
+      if (this.impl.value !== newVal) {
+        this.impl.value = newVal;
+      }
+    }
+  }, {
+    key: "$onEchoModeChanged",
+    value: function $onEchoModeChanged(newVal) {
+      var TextInput = this.TextInput;
+      var input = this.impl;
+      switch (newVal) {
+        case TextInput.Normal:
+          input.type = "text";
+          break;
+        case TextInput.Password:
+          input.type = "password";
+          break;
+        case TextInput.NoEcho:
+          // Not supported, use password, that's nearest
+          input.type = "password";
+          break;
+        case TextInput.PasswordEchoOnEdit:
+          // Not supported, use password, that's nearest
+          input.type = "password";
+          break;
+      }
+    }
+  }, {
+    key: "$onMaximumLengthChanged",
+    value: function $onMaximumLengthChanged(newVal) {
+      this.impl.maxLength = newVal < 0 ? null : newVal;
+    }
+  }, {
+    key: "$onReadOnlyChanged",
+    value: function $onReadOnlyChanged(newVal) {
+      this.impl.disabled = newVal;
+    }
+  }, {
+    key: "Keys$onPressed",
+    value: function Keys$onPressed(e) {
+      var Qt = QmlWeb.Qt;
+      var submit = e.key === Qt.Key_Return || e.key === Qt.Key_Enter;
+      if (submit && this.$testValidator()) {
+        this.accepted();
+        e.accepted = true;
+      }
+    }
+  }, {
+    key: "$testValidator",
+    value: function $testValidator() {
+      if (this.validator) {
+        return this.validator.validate(this.text);
+      }
+      return true;
+    }
+  }, {
+    key: "$updateValue",
+    value: function $updateValue() {
+      if (this.text !== this.impl.value) {
+        this.$canEditReadOnlyProperties = true;
+        this.text = this.impl.value;
+        this.$canEditReadOnlyProperties = false;
+      }
+    }
+  }]);
+
+  return QtQuick_Controls_TextField;
+}(QtQuick_Item);
+
+QtQuick_Controls_TextField.enums = {
+  TextInput: { Normal: 0, Password: 1, NoEcho: 2, PasswordEchoOnEdit: 3 }
+};
+QtQuick_Controls_TextField.properties = {
+  text: "string",
+  font: "font",
+  maximumLength: { type: "int", initialValue: -1 },
+  readOnly: "bool",
+  validator: "var",
+  echoMode: "enum" // TextInput.Normal
+};
+QtQuick_Controls_TextField.signals = {
+  accepted: []
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_TextField);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_AbstractLayout = function (_QtQuick_Item15) {
+  _inherits(QtQuick_Layouts_AbstractLayout, _QtQuick_Item15);
+
+  function QtQuick_Layouts_AbstractLayout(meta) {
+    _classCallCheck(this, QtQuick_Layouts_AbstractLayout);
+
+    var _this77 = _possibleConstructorReturn(this, (QtQuick_Layouts_AbstractLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_AbstractLayout)).call(this, meta));
+
+    _this77.layoutChildren();
+    _this77.childrenChanged.connect(_this77, _this77.$onChildrenChanged);
+    _this77.childrenChanged.connect(_this77, _this77.layoutChildren);
+    _this77.widthChanged.connect(_this77, _this77.$onWidthChanged);
+    _this77.heightChanged.connect(_this77, _this77.$onHeightChanged);
+    return _this77;
+  }
+
+  _createClass(QtQuick_Layouts_AbstractLayout, [{
+    key: "$plugChildrenSignals",
+    value: function $plugChildrenSignals(children, action) {
+      var _this78 = this;
+
+      var watchedProperties = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : [];
+
+      var Layout = QmlWeb.getConstructor("QtQuick.Layouts", "1.0", "Layout");
+      var flags = QmlWeb.Signal.UniqueConnection;
+      var signals = [];
+      for (var i = 0; i < this.children.length; i++) {
+        var child = this.children[i];
+        child.$Layout = Layout.getAttachedObject.bind(child)();
+        for (var _property in child.$Layout.$properties) {
+          signals.push(child.$Layout.$properties[_property].changed);
+        }
+        var _iteratorNormalCompletion3 = true;
+        var _didIteratorError3 = false;
+        var _iteratorError3 = undefined;
+
+        try {
+          for (var _iterator3 = watchedProperties[Symbol.iterator](), _step3; !(_iteratorNormalCompletion3 = (_step3 = _iterator3.next()).done); _iteratorNormalCompletion3 = true) {
+            var propertyName = _step3.value;
+
+            signals.push(child.$properties[propertyName].changed);
+          }
+        } catch (err) {
+          _didIteratorError3 = true;
+          _iteratorError3 = err;
+        } finally {
+          try {
+            if (!_iteratorNormalCompletion3 && _iterator3.return) {
+              _iterator3.return();
+            }
+          } finally {
+            if (_didIteratorError3) {
+              throw _iteratorError3;
+            }
+          }
+        }
+
+        signals.push(child.implicitWidthChanged);
+        signals.push(child.implicitHeightChanged);
+      }
+      signals.forEach(function (signal) {
+        return signal[action](_this78, _this78.layoutChildren, flags);
+      });
+    }
+  }, {
+    key: "$onChildrenChanged",
+    value: function $onChildrenChanged(newVal, oldVal) {
+      this.$plugChildrenSignals(oldVal, "disconnect");
+      this.$plugChildrenSignals(newVal, "connect");
+    }
+  }, {
+    key: "$onWidthChanged",
+    value: function $onWidthChanged() {
+      if (!this.$isUsingImplicitWidth) {
+        this.layoutChildren();
+      }
+    }
+  }, {
+    key: "$onHeightChanged",
+    value: function $onHeightChanged() {
+      if (!this.$isUsingImplicitHeight) {
+        this.layoutChildren();
+      }
+    }
+  }, {
+    key: "$inferCellSize",
+    value: function $inferCellSize(child, direction) {
+      var size = child["implicit" + direction];
+
+      if (child.$Layout["preferred" + direction]) {
+        size = child.$Layout["preferred" + direction];
+      }
+      if (child.$Layout["minimum" + direction]) {
+        size = Math.max(child.$Layout["minimum" + direction], size);
+      }
+      if (child.$Layout["maximum" + direction]) {
+        size = Math.min(child.$Layout["maximum" + direction], size);
+      }
+      return size;
+    }
+  }, {
+    key: "$inferCellMargin",
+    value: function $inferCellMargin(child, direction) {
+      var directionMargin = child.$Layout[direction + "Margin"];
+      var generalMargin = child.$Layout.margins;
+
+      return directionMargin === null ? generalMargin : directionMargin;
+    }
+  }, {
+    key: "$inferCellHMargin",
+    value: function $inferCellHMargin(child) {
+      return this.$inferCellMargin(child, "left") + this.$inferCellMargin(child, "right");
+    }
+  }, {
+    key: "$inferCellVMargin",
+    value: function $inferCellVMargin(child) {
+      return this.$inferCellMargin(child, "top") + this.$inferCellMargin(child, "bottom");
+    }
+  }]);
+
+  return QtQuick_Layouts_AbstractLayout;
+}(QtQuick_Item);
+
+QmlWeb.registerQmlType(QtQuick_Layouts_AbstractLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_Positioner = function (_QtQuick_Layouts_Abst) {
+  _inherits(QtQuick_Layouts_Positioner, _QtQuick_Layouts_Abst);
+
+  function QtQuick_Layouts_Positioner() {
+    _classCallCheck(this, QtQuick_Layouts_Positioner);
+
+    return _possibleConstructorReturn(this, (QtQuick_Layouts_Positioner.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_Positioner)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Layouts_Positioner, [{
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      if (this.children.length > 0) {
+        var layout = this.$bareLayout();
+
+        this.implicitWidth = this.$isUsingImplicitWidth ? layout.contentWidth : layout.maxWidth;
+        this.implicitHeight = this.$isUsingImplicitHeight ? layout.contentHeight : layout.maxHeight;
+        this.$fillLayoutCells(layout);
+        this.$applyDirection(layout);
+        this.$applyLayout(layout);
+      } else {
+        this.implicitWidth = this.implicitHeight = 0;
+      }
+    }
+  }, {
+    key: "$plugChildrenSignals",
+    value: function $plugChildrenSignals(children, action) {
+      _get(QtQuick_Layouts_Positioner.prototype.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_Positioner.prototype), "$plugChildrenSignals", this).call(this, children, action, ["visible"]);
+    }
+  }, {
+    key: "$createLayoutDescriptor",
+    value: function $createLayoutDescriptor() {
+      return {
+        cells: [],
+        maxWidth: this.$isUsingImplicitWidth ? 0 : this.width,
+        maxHeight: this.$isUsingImplicitHeight ? 0 : this.height,
+        contentWidth: 0,
+        contentHeight: 0,
+        fillColumnCount: 0,
+        fillRowCount: 0
+      };
+    }
+  }, {
+    key: "$applyDirection",
+    value: function $applyDirection() {}
+  }, {
+    key: "$applyLayout",
+    value: function $applyLayout(layout) {
+      for (var i = 0; i < layout.cells.length; ++i) {
+        var cell = layout.cells[i];
+
+        cell.item.x = cell.x;
+        cell.item.y = cell.y;
+        cell.item.width = cell.width;
+        cell.item.height = cell.height;
+      }
+    }
+  }]);
+
+  return QtQuick_Layouts_Positioner;
+}(QtQuick_Layouts_AbstractLayout);
+
+QmlWeb.registerQmlType(QtQuick_Layouts_Positioner);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_DirectionalLayout = function (_QtQuick_Layouts_Posi) {
+  _inherits(QtQuick_Layouts_DirectionalLayout, _QtQuick_Layouts_Posi);
+
+  function QtQuick_Layouts_DirectionalLayout(meta) {
+    _classCallCheck(this, QtQuick_Layouts_DirectionalLayout);
+
+    var _this80 = _possibleConstructorReturn(this, (QtQuick_Layouts_DirectionalLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_DirectionalLayout)).call(this, meta));
+
+    _this80.spacingChanged.connect(_this80, _this80.layoutChildren);
+    _this80.layoutDirectionChanged.connect(_this80, _this80.layoutChildren);
+    return _this80;
+  }
+
+  return QtQuick_Layouts_DirectionalLayout;
+}(QtQuick_Layouts_Positioner);
+
+QmlWeb.registerQmlType(QtQuick_Layouts_DirectionalLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_ColumnLayout = function (_QtQuick_Layouts_Dire) {
+  _inherits(QtQuick_Layouts_ColumnLayout, _QtQuick_Layouts_Dire);
+
+  function QtQuick_Layouts_ColumnLayout() {
+    _classCallCheck(this, QtQuick_Layouts_ColumnLayout);
+
+    return _possibleConstructorReturn(this, (QtQuick_Layouts_ColumnLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_ColumnLayout)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Layouts_ColumnLayout, [{
+    key: "$bareLayout",
+    value: function $bareLayout() {
+      var layout = this.$createLayoutDescriptor();
+      var y = 0;
+
+      for (var i = 0; i < this.children.length; ++i) {
+        var child = this.children[i];
+        if (!child.visible) {
+          continue;
+        }
+        var itemWidth = this.$inferCellSize(child, "Width");
+        var itemHeight = this.$inferCellSize(child, "Height");
+        var rightMargin = this.$inferCellMargin(child, "right");
+        var topMargin = this.$inferCellMargin(child, "top");
+        var bottomMargin = this.$inferCellMargin(child, "bottom");
+        var leftMargin = this.$inferCellMargin(child, "left");
+
+        layout.cells.push({
+          item: child,
+          x: leftMargin, y: y + topMargin,
+          width: itemWidth,
+          height: itemHeight,
+          horizontalMargin: leftMargin + rightMargin,
+          verticalMargin: topMargin + bottomMargin + this.spacing
+        });
+        y += topMargin + itemHeight + bottomMargin + this.spacing;
+        layout.contentWidth = Math.max(layout.contentWidth, leftMargin + itemWidth + rightMargin);
+        if (child.$Layout.fillHeight) {
+          layout.fillColumnCount++;
+        }
+      }
+      layout.contentHeight = y - this.spacing;
+      return layout;
+    }
+  }, {
+    key: "$fillLayoutCells",
+    value: function $fillLayoutCells(layout) {
+      var extendedItems = layout.fillColumnCount > 0 ? layout.fillColumnCount : layout.cells.length;
+      var extraHeight = (this.implicitHeight - layout.contentHeight) / extendedItems;
+      var offsetY = 0;
+
+      for (var i = 0; i < layout.cells.length; ++i) {
+        var cell = layout.cells[i];
+
+        cell.y += offsetY;
+        if (cell.item.$Layout.fillWidth) {
+          cell.width = this.implicitWidth - cell.horizontalMargin;
+        }
+        if (cell.item.$Layout.fillHeight || layout.fillColumnCount === 0) {
+          cell.height += extraHeight;
+          offsetY += extraHeight;
+        }
+      }
+    }
+  }, {
+    key: "$applyDirection",
+    value: function $applyDirection(layout) {
+      if (this.layoutDirection === QmlWeb.Qt.RightToLeft) {
+        for (var i = 0; i < layout.cells.length; ++i) {
+          var cell = layout.cells[i];
+          var rightMargin = this.$inferCellMargin(cell.item, "right");
+          cell.x = this.implicitWidth - (cell.width + rightMargin);
+        }
+      }
+    }
+  }]);
+
+  return QtQuick_Layouts_ColumnLayout;
+}(QtQuick_Layouts_DirectionalLayout);
+
+QtQuick_Layouts_ColumnLayout.versions = /^1\./;
+QtQuick_Layouts_ColumnLayout.properties = {
+  layoutDirection: "enum",
+  spacing: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Layouts_ColumnLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_GridLayout = function (_QtQuick_Layouts_Posi2) {
+  _inherits(QtQuick_Layouts_GridLayout, _QtQuick_Layouts_Posi2);
+
+  function QtQuick_Layouts_GridLayout(meta) {
+    _classCallCheck(this, QtQuick_Layouts_GridLayout);
+
+    var _this82 = _possibleConstructorReturn(this, (QtQuick_Layouts_GridLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_GridLayout)).call(this, meta));
+
+    _this82.columnSpacingChanged.connect(_this82, _this82.layoutChildren);
+    _this82.columnsChanged.connect(_this82, _this82.layoutChildren);
+    _this82.flowChanged.connect(_this82, _this82.layoutChildren);
+    _this82.layoutDirectionChanged.connect(_this82, _this82.layoutChildren);
+    _this82.rowSpacingChanged.connect(_this82, _this82.layoutChildren);
+    _this82.rowsChanged.connect(_this82, _this82.layoutChildren);
+    return _this82;
+  }
+
+  _createClass(QtQuick_Layouts_GridLayout, [{
+    key: "$shouldDisplay",
+    value: function $shouldDisplay(child) {
+      return child.visible && this.$inferCellSize(child, "Height") > 0 && this.$inferCellSize(child, "Width") > 0;
+    }
+  }, {
+    key: "$bareLayout",
+    value: function $bareLayout() {
+      var layout = this.$createLayoutDescriptor();
+
+      this.$assignItemsToCells(layout);
+      layout.rows = 0;
+      layout.columns = layout.cells.length;
+      for (var column = 0; column < layout.columns; ++column) {
+        layout.rows = Math.max(layout.rows, layout.cells[column].length);
+      }
+      this.$setCellPreferredGeometry(layout);
+      this.$setContentSize(layout);
+      return layout;
+    }
+  }, {
+    key: "$assignItemsToCells",
+    value: function $assignItemsToCells(layout) {
+      switch (this.flow) {
+        case this.GridLayout.TopToBottom:
+          this.$assignItemsToCellsTopToBottom(layout);
+          break;
+        default:
+          this.$assignItemsToCellsLeftToRight(layout);
+          break;
+      }
+    }
+  }, {
+    key: "$assignItemsToCellsTopToBottom",
+    value: function $assignItemsToCellsTopToBottom(layout) {
+      var index = { row: 0, column: 0 };
+
+      for (var i = 0; i < this.children.length; ++i) {
+        var child = this.children[i];
+        var itemSpan = child.$Layout.rowSpan || 1;
+        var span = this.rows ? Math.min(itemSpan, this.rows) : 1;
+
+        if (!this.$shouldDisplay(child)) {
+          continue;
+        }
+        this.$itemAssigner(layout, child, index, { column: 1, row: span }, this.$onTopToBottomNextIndex.bind(this));
+      }
+    }
+  }, {
+    key: "$assignItemsToCellsLeftToRight",
+    value: function $assignItemsToCellsLeftToRight(layout) {
+      var index = { row: 0, column: 0 };
+
+      for (var i = 0; i < this.children.length; ++i) {
+        var child = this.children[i];
+        var itemSpan = child.$Layout.columnSpan || 1;
+        var span = this.columns ? Math.min(itemSpan, this.columns) : 1;
+
+        if (!this.$shouldDisplay(child)) {
+          continue;
+        }
+        this.$itemAssigner(layout, child, index, { column: span, row: 1 }, this.$onLeftToRightNextIndex.bind(this));
+      }
+    }
+  }, {
+    key: "$onTopToBottomNextIndex",
+    value: function $onTopToBottomNextIndex(index, span) {
+      var nextIndex = index.row + span.row;
+
+      if (this.rows && nextIndex >= this.rows) {
+        index.row = 0;
+        index.column++;
+      } else {
+        index.row = nextIndex;
+      }
+    }
+  }, {
+    key: "$onLeftToRightNextIndex",
+    value: function $onLeftToRightNextIndex(index, span) {
+      var nextIndex = index.column + span.column;
+
+      if (this.columns && nextIndex >= this.columns) {
+        index.column = 0;
+        index.row++;
+      } else {
+        index.column = nextIndex;
+      }
+    }
+  }, {
+    key: "$itemAssigner",
+    value: function $itemAssigner(layout, child, index, span, onNextIndex) {
+      if (child.$Layout.column !== null || child.$Layout.row !== null) {
+        index.column = child.$Layout.column || 0;
+        index.row = child.$Layout.row || 0;
+        this.$pushItemToCell(layout, child, index.column, index.row);
+      } else {
+        var spaceAvailable = false;
+        while (!spaceAvailable) {
+          spaceAvailable = this.$checkSpanAvailability(layout, index.column, index.row, span.column, span.row);
+          if (!spaceAvailable) {
+            onNextIndex(index, { column: 1, row: 1 });
+          }
+        }
+        this.$pushItemToCell(layout, child, index.column, index.row);
+        onNextIndex(index, span);
+      }
+    }
+  }, {
+    key: "$setCellPreferredGeometry",
+    value: function $setCellPreferredGeometry(layout) {
+      for (var x = 0; x < layout.columns; ++x) {
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x] ? layout.cells[x][y] : null;
+
+          if (cell) {
+            var vMargin = this.$inferCellMargin(cell.occupant, "top") + this.$inferCellMargin(cell.occupant, "bottom");
+            var hMargin = this.$inferCellMargin(cell.occupant, "left") + this.$inferCellMargin(cell.occupant, "right");
+            var height = this.$inferCellSize(cell.occupant, "Height");
+            var width = this.$inferCellSize(cell.occupant, "Width");
+            var vSpan = Math.max(cell.occupant.$Layout.columnSpan, 1);
+            var hSpan = Math.max(cell.occupant.$Layout.rowSpan, 1);
+
+            cell.width = (width + hMargin) / hSpan;
+            cell.height = (height + vMargin) / vSpan;
+          }
+        }
+      }
+    }
+  }, {
+    key: "$setContentSize",
+    value: function $setContentSize(layout) {
+      for (var x = 0; x < layout.columns; ++x) {
+        layout.contentWidth = Math.max(layout.contentWidth, this.$getRowWidth(layout, x));
+      }
+      layout.contentWidth += this.columnSpacing * (layout.columns - 1);
+      for (var y = 0; y < layout.rows; ++y) {
+        layout.contentHeight = Math.max(layout.contentHeight, this.$getColumnHeight(layout, y));
+      }
+      layout.contentHeight += this.rowSpacing * (layout.rows - 1);
+    }
+  }, {
+    key: "$fillLayoutCells",
+    value: function $fillLayoutCells(layout) {
+      var margins = this.$getUnusedSpace(layout);
+
+      this.$prepareCellSize(layout, margins);
+      switch (this.layoutDirection) {
+        case QmlWeb.Qt.RightToLeft:
+          this.$fillLayoutCellsRTL(layout, margins);
+          break;
+        default:
+          this.$fillLayoutCellsLTR(layout, margins);
+          break;
+      }
+    }
+  }, {
+    key: "$getUnusedSpace",
+    value: function $getUnusedSpace(layout) {
+      var x = 0;
+      var y = 0;
+
+      if (!this.$isUsingImplicitWidth) {
+        x = Math.max(0, layout.maxWidth - layout.contentWidth);
+        x /= layout.columns;
+      }
+      if (!this.$isUsingImplicitHeight) {
+        y = Math.max(0, layout.maxHeight - layout.contentHeight);
+        y /= layout.rows;
+      }
+      return { x: x, y: y };
+    }
+
+    //
+    // Cell Sizing
+    //
+
+  }, {
+    key: "$getCellWeight",
+    value: function $getCellWeight(cell, size, words) {
+      var _this83 = this;
+
+      var child = cell ? cell.occupant : null;
+      var direction = words.direction,
+          margins = words.margins,
+          span = words.span;
+
+
+      if (child && child.$Layout["fill" + direction] && child.$Layout[span] < 2) {
+        var cellSize = this.$inferCellSize(child, direction);
+        margins.forEach(function (margin) {
+          cellSize += _this83.$inferCellMargin(child, margin);
+        });
+        return Math.max(size, cellSize);
+      }
+      return size;
+    }
+  }, {
+    key: "$getColumnWeights",
+    value: function $getColumnWeights(layout) {
+      var weights = [];
+      var totalWeight = 0;
+
+      for (var x = 0; x < layout.columns; ++x) {
+        var size = 0;
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x] ? layout.cells[x][y] : null;
+
+          size = this.$getCellWeight(cell, size, {
+            direction: "Width",
+            margins: ["left", "right"],
+            span: "columnSpan"
+          });
+        }
+        weights.push(size);
+        totalWeight += size;
+      }
+      return { weights: weights, totalWeight: totalWeight };
+    }
+  }, {
+    key: "$getRowWeights",
+    value: function $getRowWeights(layout) {
+      var weights = [];
+      var totalWeight = 0;
+
+      for (var y = 0; y < layout.rows; ++y) {
+        var size = 0;
+        for (var x = 0; x < layout.columns; ++x) {
+          var cell = layout.cells[x] ? layout.cells[x][y] : null;
+
+          size = this.$getCellWeight(cell, size, {
+            direction: "Height",
+            margins: ["top", "bottom"],
+            span: "rowSpan"
+          });
+        }
+        weights.push(size);
+        totalWeight += size;
+      }
+      return { weights: weights, totalWeight: totalWeight };
+    }
+  }, {
+    key: "$backupCells",
+    value: function $backupCells(layout) {
+      var newCells = [];
+      for (var x = 0; x < layout.columns; ++x) {
+        newCells[x] = [];
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x][y];
+          if (cell) {
+            newCells[x][y] = {
+              width: cell.width, height: cell.height
+            };
+          }
+        }
+      }
+      return newCells;
+    }
+  }, {
+    key: "$prepareCellSize",
+    value: function $prepareCellSize(layout, margins) {
+      var _this84 = this;
+
+      var columnWeights = this.$getColumnWeights(layout);
+      var rowWeights = this.$getRowWeights(layout);
+      var backupLayout = {
+        rows: layout.rows, columns: layout.columns,
+        cells: this.$backupCells(layout)
+      };
+
+      this.$cellSizeProbe(layout, {
+        margin: margins.x * layout.columns,
+        count: layout.columns,
+        direction: "Width",
+        cellMarginGetter: this.$inferCellHMargin.bind(this),
+        baseSizeGetter: function baseSizeGetter(x) {
+          return _this84.$getColumnWidth(backupLayout, x);
+        },
+        weightGetter: function weightGetter(x) {
+          return columnWeights.weights[x];
+        },
+        totalWeight: columnWeights.totalWeight
+      });
+      this.$cellSizeProbe(layout, {
+        margin: margins.y * layout.rows,
+        count: layout.rows,
+        direction: "Height",
+        cellMarginGetter: this.$inferCellVMargin.bind(this),
+        baseSizeGetter: function baseSizeGetter(x, y) {
+          return _this84.$getRowHeight(backupLayout, y);
+        },
+        weightGetter: function weightGetter(x, y) {
+          return rowWeights.weights[y];
+        },
+        totalWeight: rowWeights.totalWeight
+      });
+    }
+  }, {
+    key: "$cellSizeProbe",
+    value: function $cellSizeProbe(layout, args) {
+      var margin = args.margin,
+          count = args.count,
+          direction = args.direction,
+          cellMarginGetter = args.cellMarginGetter,
+          baseSizeGetter = args.baseSizeGetter,
+          weightGetter = args.weightGetter,
+          totalWeight = args.totalWeight;
+
+      var propertyName = direction[0].toLowerCase() + direction.slice(1);
+      var itemProp = "item" + direction;
+
+      // Prepare individual cell size
+      for (var y = 0; y < layout.rows; ++y) {
+        for (var x = 0; x < layout.columns; ++x) {
+          var cell = this.$getCellDescriptor(layout, x, y);
+          var weight = weightGetter(x, y);
+          var bonus = margin / totalWeight * weight;
+
+          if (!cell) {
+            continue;
+          }
+          // Determine cell size
+          if (totalWeight === 0) {
+            cell[propertyName] = baseSizeGetter(x, y) + margin / count;
+          } else if (weight > 0) {
+            cell[propertyName] = weight + bonus;
+          } else {
+            cell[propertyName] = baseSizeGetter(x, y);
+          }
+        }
+      }
+      // Have spanned cell absorb their neighbors
+      var attr = direction === "Width" ? "column" : "rows";
+      for (var _y = 0; _y < layout.rows; ++_y) {
+        for (var _x23 = 0; _x23 < layout.columns; ++_x23) {
+          var _cell = this.$getCellDescriptor(layout, _x23, _y);
+          var child = _cell ? _cell.item : null;
+          if (child) {
+            _cell["outer" + direction] = _cell[propertyName];
+            for (var i = 0; i < child.$Layout[attr + "Span"] - 1; ++i) {
+              var absorbedCell = direction === "Width" ? this.$getCellDescriptor(layout, _x23 + 1, _y) : this.$getCellDescriptor(layout, _x23, _y + 1);
+              _cell["outer" + direction] += absorbedCell[propertyName];
+            }
+          }
+        }
+      }
+      // Prepare item size
+      for (var _y2 = 0; _y2 < layout.rows; ++_y2) {
+        for (var _x24 = 0; _x24 < layout.columns; ++_x24) {
+          var _cell2 = this.$getCellDescriptor(layout, _x24, _y2);
+          var _child = _cell2 ? _cell2.item : null;
+          if (_child) {
+            var max = _child.$Layout["maximum" + direction];
+            var min = _child.$Layout["minimum" + direction];
+
+            if (_child.$Layout["fill" + direction]) {
+              var cellMargin = cellMarginGetter(_child);
+              var cellOuter = _cell2["outer" + direction] || _cell2[propertyName];
+              _cell2[itemProp] = cellOuter - cellMargin;
+            } else {
+              _cell2[itemProp] = this.$inferCellSize(_child, direction);
+            }
+            if (max !== null) {
+              _cell2[itemProp] = Math.min(_cell2[itemProp], max);
+            }
+            if (min !== null) {
+              _cell2[itemProp] = Math.max(_cell2[itemProp], min);
+            }
+          }
+        }
+      }
+    }
+  }, {
+    key: "$alignItemInCell",
+    value: function $alignItemInCell(cell, rtl) {
+      var alignment = cell.item.$Layout.alignment !== null ? cell.item.$Layout.alignment : QmlWeb.Qt.AlignVCenter | QmlWeb.Qt.AlignLeft;
+      var lMargin = this.$inferCellMargin(cell.occupant, "left");
+      var rMargin = this.$inferCellMargin(cell.occupant, "right");
+      var tMargin = this.$inferCellMargin(cell.occupant, "top");
+      var bMargin = this.$inferCellMargin(cell.occupant, "bottom");
+      var outerHeight = cell.outerHeight || cell.height;
+      var outerWidth = cell.outerWidth || cell.width;
+
+      if (rtl) {
+        if (alignment & QmlWeb.Qt.AlignLeft) {
+          alignment = alignment - QmlWeb.Qt.AlignLeft + QmlWeb.Qt.AlignRight;
+        } else if (alignment & QmlWeb.Qt.AlignRight) {
+          alignment = alignment - QmlWeb.Qt.AlignRight + QmlWeb.Qt.AlignLeft;
+        }
+        cell.x -= outerWidth - cell.width;
+      }
+
+      if (alignment & QmlWeb.Qt.AlignLeft) {
+        cell.itemX = cell.x + lMargin;
+      } else if (alignment & QmlWeb.Qt.AlignRight) {
+        cell.itemX = cell.x + outerWidth - cell.itemWidth - rMargin;
+      } else {
+        // AlignVCenter
+        var innerWidth = outerWidth - lMargin - rMargin;
+        cell.itemX = cell.x + innerWidth / 2 - cell.itemWidth / 2;
+      }
+
+      if (alignment & QmlWeb.Qt.AlignTop) {
+        cell.itemY = cell.y + tMargin;
+      } else if (alignment & QmlWeb.Qt.AlignBottom) {
+        cell.itemY = cell.y + outerHeight - cell.itemHeight - bMargin;
+      } else {
+        // AlignHCenter
+        var innerHeight = outerHeight - tMargin - bMargin;
+        cell.itemY = cell.y + innerHeight / 2 - cell.itemHeight / 2;
+      }
+    }
+  }, {
+    key: "$fillLayoutCellsRTL",
+    value: function $fillLayoutCellsRTL(layout) {
+      var ox = this.implicitWidth;
+
+      for (var x = 0; x < layout.columns; ++x) {
+        var oy = 0;
+        var maxX = 0;
+
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x] ? layout.cells[x][y] : null;
+
+          if (cell) {
+            cell.x = ox - cell.width;
+            cell.y = oy;
+            oy += cell.height + this.rowSpacing;
+            maxX = Math.max(maxX, cell.width);
+            if (cell.item) {
+              this.$alignItemInCell(cell, true);
+            }
+          }
+        }
+        ox -= maxX + this.columnSpacing;
+      }
+    }
+  }, {
+    key: "$fillLayoutCellsLTR",
+    value: function $fillLayoutCellsLTR(layout) {
+      var ox = 0;
+
+      for (var x = 0; x < layout.columns; ++x) {
+        var oy = 0;
+        var maxX = 0;
+
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x] ? layout.cells[x][y] : null;
+
+          if (cell) {
+            cell.x = ox;
+            cell.y = oy;
+            oy += cell.height + this.rowSpacing;
+            maxX = Math.max(maxX, cell.width);
+            if (cell.item) {
+              this.$alignItemInCell(cell);
+            }
+          }
+        }
+        ox += maxX + this.columnSpacing;
+      }
+    }
+  }, {
+    key: "$applyLayout",
+    value: function $applyLayout(layout) {
+      for (var x = 0; x < layout.columns; ++x) {
+        for (var y = 0; y < layout.rows; ++y) {
+          var cell = layout.cells[x][y];
+          if (cell && cell.item) {
+            cell.item.x = cell.itemX;
+            cell.item.y = cell.itemY;
+            cell.item.width = cell.itemWidth;
+            cell.item.height = cell.itemHeight;
+          }
+        }
+      }
+    }
+
+    //
+    // Column and row dimension helpers
+    //
+
+  }, {
+    key: "$getRowWidth",
+    value: function $getRowWidth(layout, row) {
+      var total = 0;
+      for (var x = 0; x < layout.columns; ++x) {
+        var cell = this.$getCellDescriptor(layout, x, row);
+        if (cell) {
+          total += cell.width;
+        }
+      }
+      return total;
+    }
+  }, {
+    key: "$getRowHeight",
+    value: function $getRowHeight(layout, row) {
+      var total = 0;
+      for (var x = 0; x < layout.columns; ++x) {
+        var cell = this.$getCellDescriptor(layout, x, row);
+        if (cell) {
+          total = Math.max(total, cell.height);
+        }
+      }
+      return total;
+    }
+  }, {
+    key: "$getColumnWidth",
+    value: function $getColumnWidth(layout, column) {
+      var total = 0;
+      for (var y = 0; y < layout.rows; ++y) {
+        var cell = this.$getCellDescriptor(layout, column, y);
+        if (cell) {
+          total = Math.max(total, cell.width);
+        }
+      }
+      return total;
+    }
+  }, {
+    key: "$getColumnHeight",
+    value: function $getColumnHeight(layout, column) {
+      var total = 0;
+      for (var y = 0; y < layout.rows; ++y) {
+        var cell = this.$getCellDescriptor(layout, column, y);
+        if (cell) {
+          total += cell.height;
+        }
+      }
+      return total;
+    }
+
+    //
+    // Cell management helpers
+    //
+
+  }, {
+    key: "$createCellDescriptor",
+    value: function $createCellDescriptor() {
+      return { item: null, width: 0, height: 0 };
+    }
+  }, {
+    key: "$pushItemToCell",
+    value: function $pushItemToCell(layout, item, column, row) {
+      var columnSpan = item.$Layout.columnSpan || 1;
+      var rowSpan = item.$Layout.rowSpan || 1;
+
+      for (var x = column; x < column + columnSpan; ++x) {
+        for (var y = row; y < row + rowSpan; ++y) {
+          var cell = this.$requireCellDescriptor(layout, x, y);
+
+          if (cell === null) {
+            continue;
+          }
+          cell.occupied = true;
+          cell.occupant = item;
+          if (x === column && y === row) {
+            cell.item = item;
+          }
+        }
+      }
+    }
+  }, {
+    key: "$getCellDescriptor",
+    value: function $getCellDescriptor(layout, x, y) {
+      return layout.cells[x] ? layout.cells[x][y] : null;
+    }
+  }, {
+    key: "$requireCellDescriptor",
+    value: function $requireCellDescriptor(layout, column, row) {
+      if (!this.columns || column < this.columns && !this.rows || row < this.rows) {
+        var columnArray = layout.cells[column] || [];
+        var cell = columnArray[row] || this.$createCellDescriptor();
+
+        columnArray[row] = cell;
+        layout.cells[column] = columnArray;
+        return cell;
+      }
+      return null;
+    }
+  }, {
+    key: "$checkSpanAvailability",
+    value: function $checkSpanAvailability(layout, column, row, width, height) {
+      if (this.flow === this.GridLayout.LeftToRight) {
+        if (width > this.columns) {
+          return true; // too big to ever fit
+        }
+        if (column + width > this.columns) {
+          return false; // too big for current row
+        }
+      } else if (this.flow === this.GridLayout.TopToBottom) {
+        if (height > this.rows) {
+          return true; // too big to ever fit
+        }
+        if (row + height > this.rows) {
+          return false; // too big for current column
+        }
+      }
+      for (var x = column; x < column + width; ++x) {
+        for (var y = row; y < row + height; ++y) {
+          var cell = this.$requireCellDescriptor(layout, x, y);
+          if (!cell || cell.occupied) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+  }]);
+
+  return QtQuick_Layouts_GridLayout;
+}(QtQuick_Layouts_Positioner);
+
+QtQuick_Layouts_GridLayout.versions = /^1\./;
+QtQuick_Layouts_GridLayout.properties = {
+  columnSpacing: { type: "real", initialValue: 5 },
+  columns: "int",
+  flow: "enum",
+  layoutDirection: "enum",
+  rowSpacing: { type: "real", initialValue: 5 },
+  rows: "int"
+};
+QtQuick_Layouts_GridLayout.enums = {
+  GridLayout: { LeftToRight: 0, TopToBottom: 1 }
+};
+
+QmlWeb.registerQmlType(QtQuick_Layouts_GridLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_RowLayout = function (_QtQuick_Layouts_Dire2) {
+  _inherits(QtQuick_Layouts_RowLayout, _QtQuick_Layouts_Dire2);
+
+  function QtQuick_Layouts_RowLayout() {
+    _classCallCheck(this, QtQuick_Layouts_RowLayout);
+
+    return _possibleConstructorReturn(this, (QtQuick_Layouts_RowLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_RowLayout)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Layouts_RowLayout, [{
+    key: "$bareLayout",
+    value: function $bareLayout() {
+      var layout = this.$createLayoutDescriptor();
+      var children = this.children;
+      var x = 0;
+
+      if (this.layoutDirection === QmlWeb.Qt.RightToLeft) {
+        children = children.slice().reverse();
+      }
+      for (var i = 0; i < children.length; ++i) {
+        var child = children[i];
+        if (!child.visible) {
+          continue;
+        }
+        var itemWidth = this.$inferCellSize(child, "Width");
+        var itemHeight = this.$inferCellSize(child, "Height");
+        var rightMargin = this.$inferCellMargin(child, "right");
+        var topMargin = this.$inferCellMargin(child, "top");
+        var bottomMargin = this.$inferCellMargin(child, "bottom");
+        var leftMargin = this.$inferCellMargin(child, "left");
+
+        layout.cells.push({
+          item: child,
+          x: x + leftMargin, y: topMargin,
+          z: x + leftMargin,
+          width: itemWidth,
+          height: itemHeight,
+          horizontalMargin: leftMargin + rightMargin + this.spacing,
+          verticalMargin: topMargin + bottomMargin
+        });
+        x += leftMargin + itemWidth + rightMargin + this.spacing;
+        layout.contentHeight = Math.max(layout.contentHeight, topMargin + itemHeight + bottomMargin);
+        if (child.$Layout.fillWidth) {
+          layout.fillRowCount++;
+        }
+      }
+      layout.contentWidth = x - this.spacing;
+      return layout;
+    }
+  }, {
+    key: "$fillLayoutCells",
+    value: function $fillLayoutCells(layout) {
+      var extendedItems = layout.fillRowCount > 0 ? layout.fillRowCount : layout.cells.length;
+      var extraWidth = (this.implicitWidth - layout.contentWidth) / extendedItems;
+      var offsetX = 0;
+
+      for (var i = 0; i < layout.cells.length; ++i) {
+        var cell = layout.cells[i];
+
+        cell.x += offsetX;
+        if (cell.item.$Layout.fillHeight) {
+          cell.height = this.implicitHeight - cell.verticalMargin;
+        }
+        if (cell.item.$Layout.fillWidth || layout.fillRowCount === 0) {
+          cell.width += extraWidth;
+          offsetX += extraWidth;
+        }
+      }
+    }
+  }, {
+    key: "$applyDirection",
+    value: function $applyDirection() {}
+  }]);
+
+  return QtQuick_Layouts_RowLayout;
+}(QtQuick_Layouts_DirectionalLayout);
+
+QtQuick_Layouts_RowLayout.versions = /^1\./;
+QtQuick_Layouts_RowLayout.properties = {
+  layoutDirection: "enum",
+  spacing: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Layouts_RowLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Layouts_StackLayout = function (_QtQuick_Layouts_Abst2) {
+  _inherits(QtQuick_Layouts_StackLayout, _QtQuick_Layouts_Abst2);
+
+  function QtQuick_Layouts_StackLayout(meta) {
+    _classCallCheck(this, QtQuick_Layouts_StackLayout);
+
+    var _this86 = _possibleConstructorReturn(this, (QtQuick_Layouts_StackLayout.__proto__ || Object.getPrototypeOf(QtQuick_Layouts_StackLayout)).call(this, meta));
+
+    window.bite = _this86;
+    _this86.childrenChanged.connect(_this86, _this86.$updateCount);
+    _this86.currentIndexChanged.connect(_this86, _this86.layoutChildren);
+    return _this86;
+  }
+
+  _createClass(QtQuick_Layouts_StackLayout, [{
+    key: "$updateCount",
+    value: function $updateCount() {
+      this.count = this.children.length;
+    }
+  }, {
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      if (this.currentIndex < this.children.length) {
+        var currentItem = this.children[this.currentIndex];
+
+        this.$updateSize(currentItem, "Width");
+        this.$updateSize(currentItem, "Height");
+      }
+      this.children.forEach(this.$updateChildVisibility.bind(this));
+    }
+  }, {
+    key: "$updateSize",
+    value: function $updateSize(child, direction) {
+      var propertyName = direction[0].toLowerCase() + direction.slice(1);
+
+      if (this["$isUsingImplicit" + direction]) {
+        this["implicit" + direction] = this.$inferCellSize(child, direction);
+      } else if (child.$Layout["fill" + direction] !== false) {
+        child[propertyName] = this[propertyName];
+      } else {
+        child[propertyName] = child["implicit" + direction];
+      }
+    }
+  }, {
+    key: "$updateChildVisibility",
+    value: function $updateChildVisibility(child) {
+      child.visible = this.currentIndex === this.children.indexOf(child);
+    }
+  }]);
+
+  return QtQuick_Layouts_StackLayout;
+}(QtQuick_Layouts_AbstractLayout);
+
+QtQuick_Layouts_StackLayout.versions = /^1\./;
+QtQuick_Layouts_StackLayout.properties = {
+  count: "int",
+  currentIndex: "int"
+};
+
+QmlWeb.registerQmlType(QtQuick_Layouts_StackLayout);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Particles_Emitter = function (_QtQuick_Item16) {
+  _inherits(QtQuick_Particles_Emitter, _QtQuick_Item16);
+
+  function QtQuick_Particles_Emitter() {
+    _classCallCheck(this, QtQuick_Particles_Emitter);
+
+    return _possibleConstructorReturn(this, (QtQuick_Particles_Emitter.__proto__ || Object.getPrototypeOf(QtQuick_Particles_Emitter)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Particles_Emitter, [{
+    key: "burst",
+
+
+    // TODO
+
+    value: function burst() /*count, x, y*/{
+      // TODO
+    }
+  }, {
+    key: "pulse",
+    value: function pulse(duration) {
+      var _this88 = this;
+
+      if (this.enabled) return;
+      this.enabled = true;
+      setTimeout(function () {
+        _this88.enabled = false;
+      }, duration);
+    }
+  }]);
+
+  return QtQuick_Particles_Emitter;
+}(QtQuick_Item);
+
+QtQuick_Particles_Emitter.versions = /^2\./;
+QtQuick_Particles_Emitter.properties = {
+  acceleration: "StochasticDirection",
+  emitRate: { type: "real", initialValue: 10 },
+  enabled: { type: "bool", initialValue: true },
+  endSize: { type: "real", initialValue: -1 },
+  group: "string",
+  lifeSpan: { type: "int", initialValue: 1000 },
+  lifeSpanVariation: "int",
+  maximumEmitted: { type: "int", initialValue: -1 },
+  shape: "Shape",
+  size: { type: "real", initialValue: 16 },
+  sizeVariation: "real",
+  startTime: "int",
+  system: "ParticleSystem",
+  velocity: "StochasticDirection",
+  velocityFromMovement: "real"
+};
+QtQuick_Particles_Emitter.signals = {
+  emitParticles: [{ type: "Array", name: "particles" }]
+};
+
+QmlWeb.registerQmlType(QtQuick_Particles_Emitter);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Particles_ParticlePainter = function (_QtQuick_Item17) {
+  _inherits(QtQuick_Particles_ParticlePainter, _QtQuick_Item17);
+
+  function QtQuick_Particles_ParticlePainter() {
+    _classCallCheck(this, QtQuick_Particles_ParticlePainter);
+
+    return _possibleConstructorReturn(this, (QtQuick_Particles_ParticlePainter.__proto__ || Object.getPrototypeOf(QtQuick_Particles_ParticlePainter)).apply(this, arguments));
+  }
+
+  return QtQuick_Particles_ParticlePainter;
+}(QtQuick_Item);
+
+QtQuick_Particles_ParticlePainter.versions = /^2\./;
+QtQuick_Particles_ParticlePainter.properties = {
+  groups: "list",
+  system: "ParticleSystem"
+};
+
+QmlWeb.registerQmlType(QtQuick_Particles_ParticlePainter);
+
+// eslint-disable-next-line no-undef, max-len
+
+var QtQuick_Particles_CustomParticle = function (_QtQuick_Particles_Pa) {
+  _inherits(QtQuick_Particles_CustomParticle, _QtQuick_Particles_Pa);
+
+  function QtQuick_Particles_CustomParticle() {
+    _classCallCheck(this, QtQuick_Particles_CustomParticle);
+
+    return _possibleConstructorReturn(this, (QtQuick_Particles_CustomParticle.__proto__ || Object.getPrototypeOf(QtQuick_Particles_CustomParticle)).apply(this, arguments));
+  }
+
+  return QtQuick_Particles_CustomParticle;
+}(QtQuick_Particles_ParticlePainter);
+
+QtQuick_Particles_CustomParticle.versions = /^2\./;
+QtQuick_Particles_CustomParticle.properties = {
+  fragmentShader: "string",
+  vertexShader: "string"
+};
+
+QmlWeb.registerQmlType(QtQuick_Particles_CustomParticle);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Particles_ParticleSystem = function (_QtQuick_Item18) {
+  _inherits(QtQuick_Particles_ParticleSystem, _QtQuick_Item18);
+
+  function QtQuick_Particles_ParticleSystem() {
+    _classCallCheck(this, QtQuick_Particles_ParticleSystem);
+
+    return _possibleConstructorReturn(this, (QtQuick_Particles_ParticleSystem.__proto__ || Object.getPrototypeOf(QtQuick_Particles_ParticleSystem)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Particles_ParticleSystem, [{
+    key: "pause",
+
+
+    // TODO
+
+    value: function pause() {
+      this.paused = true;
+    }
+  }, {
+    key: "reset",
+    value: function reset() {
+      // TODO
+    }
+  }, {
+    key: "restart",
+    value: function restart() {
+      this.running = false;
+      this.running = true;
+    }
+  }, {
+    key: "resume",
+    value: function resume() {
+      this.paused = false;
+    }
+  }, {
+    key: "start",
+    value: function start() {
+      this.running = true;
+    }
+  }, {
+    key: "stop",
+    value: function stop() {
+      this.running = false;
+    }
+  }]);
+
+  return QtQuick_Particles_ParticleSystem;
+}(QtQuick_Item);
+
+QtQuick_Particles_ParticleSystem.versions = /^2\./;
+QtQuick_Particles_ParticleSystem.properties = {
+  empty: "bool",
+  particleStates: "list",
+  paused: "bool",
+  running: { type: "bool", initialValue: true }
+};
+
+QmlWeb.registerQmlType(QtQuick_Particles_ParticleSystem);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Window_Window = function (_QtQuick_Item19) {
+  _inherits(QtQuick_Window_Window, _QtQuick_Item19);
+
+  function QtQuick_Window_Window(meta) {
+    _classCallCheck(this, QtQuick_Window_Window);
+
+    var _this92 = _possibleConstructorReturn(this, (QtQuick_Window_Window.__proto__ || Object.getPrototypeOf(QtQuick_Window_Window)).call(this, meta));
+
+    _this92.colorChanged.connect(_this92, _this92.$onColorChanged);
+    return _this92;
+  }
+
+  _createClass(QtQuick_Window_Window, [{
+    key: "$onColorChanged",
+    value: function $onColorChanged(newVal) {
+      this.dom.style.backgroundColor = newVal.$css;
+    }
+  }]);
+
+  return QtQuick_Window_Window;
+}(QtQuick_Item);
+
+QtQuick_Window_Window.versions = /^2\./;
+QtQuick_Window_Window.properties = {
+  active: "bool",
+  activeFocusItem: "Item",
+  color: { type: "color", initialValue: "#ffffff" },
+  //contentItem: "Item", // TODO
+  contentOrientation: "enum",
+  flags: "int",
+  maximumHeight: "int",
+  maximumWidth: "int",
+  minimumHeight: "int",
+  minimumWidth: "int",
+  modality: "enum",
+  title: "string",
+  visibility: "enum"
+};
+QtQuick_Window_Window.signals = {
+  closing: [{ type: "CloseEvent", name: "close" }]
+};
+
+QmlWeb.registerQmlType(QtQuick_Window_Window);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_2_ApplicationWindow = function (_QtQuick_Window_Windo) {
+  _inherits(QtQuick_Controls_2_ApplicationWindow, _QtQuick_Window_Windo);
+
+  function QtQuick_Controls_2_ApplicationWindow() {
+    _classCallCheck(this, QtQuick_Controls_2_ApplicationWindow);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_ApplicationWindow.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_ApplicationWindow)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_ApplicationWindow;
+}(QtQuick_Window_Window);
+
+QtQuick_Controls_2_ApplicationWindow.versions = /^2\./;
+QtQuick_Controls_2_ApplicationWindow.properties = {
+  font: "font",
+  activeFocusControl: "Control",
+  background: "Item",
+  contentData: "list",
+  //contentItem: "ContentItem", // TODO
+  footer: "Item",
+  header: "Item",
+  overlay: "Item"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_ApplicationWindow);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_ApplicationWindow = function (_QtQuick_Window_Windo2) {
+  _inherits(QtQuick_Controls_ApplicationWindow, _QtQuick_Window_Windo2);
+
+  function QtQuick_Controls_ApplicationWindow() {
+    _classCallCheck(this, QtQuick_Controls_ApplicationWindow);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_ApplicationWindow.__proto__ || Object.getPrototypeOf(QtQuick_Controls_ApplicationWindow)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_ApplicationWindow;
+}(QtQuick_Window_Window);
+
+QtQuick_Controls_ApplicationWindow.versions = /^1\./;
+QtQuick_Controls_ApplicationWindow.properties = {
+  //contentItem: "ContentItem", // TODO
+  menuBar: "MenuBar",
+  statusBar: "Item",
+  style: "Component",
+  toolBar: "Item"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_ApplicationWindow);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_BorderImage = function (_QtQuick_Item20) {
+  _inherits(QtQuick_BorderImage, _QtQuick_Item20);
+
+  function QtQuick_BorderImage(meta) {
+    _classCallCheck(this, QtQuick_BorderImage);
+
+    var _this95 = _possibleConstructorReturn(this, (QtQuick_BorderImage.__proto__ || Object.getPrototypeOf(QtQuick_BorderImage)).call(this, meta));
+
+    _this95.border = new QmlWeb.QObject(_this95);
+    QmlWeb.createProperties(_this95.border, {
+      left: "int",
+      right: "int",
+      top: "int",
+      bottom: "int"
+    });
+
+    var bg = _this95.impl = document.createElement("div");
+    bg.style.pointerEvents = "none";
+    bg.style.height = "100%";
+    bg.style.boxSizing = "border-box";
+    _this95.dom.appendChild(bg);
+
+    _this95.$img = new Image();
+    _this95.$img.addEventListener("load", function () {
+      _this95.progress = 1;
+      _this95.status = _this95.BorderImage.Ready;
+    });
+    _this95.$img.addEventListener("error", function () {
+      _this95.status = _this95.BorderImage.Error;
+    });
+
+    _this95.sourceChanged.connect(_this95, _this95.$onSourceChanged);
+    _this95.border.leftChanged.connect(_this95, _this95.$updateBorder);
+    _this95.border.rightChanged.connect(_this95, _this95.$updateBorder);
+    _this95.border.topChanged.connect(_this95, _this95.$updateBorder);
+    _this95.border.bottomChanged.connect(_this95, _this95.$updateBorder);
+    _this95.horizontalTileModeChanged.connect(_this95, _this95.$updateBorder);
+    _this95.verticalTileModeChanged.connect(_this95, _this95.$updateBorder);
+    _this95.smoothChanged.connect(_this95, _this95.$onSmoothChanged);
+    return _this95;
+  }
+
+  _createClass(QtQuick_BorderImage, [{
+    key: "$onSourceChanged",
+    value: function $onSourceChanged(source) {
+      this.progress = 0;
+      this.status = this.BorderImage.Loading;
+      var style = this.impl.style;
+      var imageURL = QmlWeb.engine.$resolveImageURL(source);
+      style.OBorderImageSource = "url(\"" + imageURL + "\")";
+      style.borderImageSource = "url(\"" + imageURL + "\")";
+      this.$img.src = imageURL;
+      if (this.$img.complete) {
+        this.progress = 1;
+        this.status = this.BorderImage.Ready;
+      }
+    }
+  }, {
+    key: "$updateBorder",
+    value: function $updateBorder() {
+      var style = this.impl.style;
+      var _border = this.border,
+          right = _border.right,
+          left = _border.left,
+          top = _border.top,
+          bottom = _border.bottom;
+
+      var slice = top + " " + right + " " + bottom + " " + left + " fill";
+      var width = top + "px " + right + "px " + bottom + "px " + left + "px";
+      var repeat = this.horizontalTileMode + " " + this.verticalTileMode;
+      style.OBorderImageSlice = slice;
+      style.OBorderImageRepeat = repeat;
+      style.OBorderImageWidth = width;
+      style.borderImageSlice = slice;
+      style.borderImageRepeat = repeat;
+      style.borderImageWidth = width;
+    }
+  }, {
+    key: "$onSmoothChanged",
+    value: function $onSmoothChanged(val) {
+      var style = this.impl.style;
+      if (val) {
+        style.imageRendering = "auto";
+      } else {
+        style.imageRendering = "-webkit-optimize-contrast";
+        style.imageRendering = "-moz-crisp-edges";
+        style.imageRendering = "crisp-edges";
+        style.imageRendering = "pixelated";
+      }
+    }
+  }]);
+
+  return QtQuick_BorderImage;
+}(QtQuick_Item);
+
+QtQuick_BorderImage.enums = {
+  BorderImage: {
+    Stretch: "stretch", Repeat: "repeat", Round: "round",
+    Null: 1, Ready: 2, Loading: 3, Error: 4
+  }
+};
+QtQuick_BorderImage.properties = {
+  source: "url",
+  smooth: { type: "bool", initialValue: true },
+  // BorderImage.Stretch
+  horizontalTileMode: { type: "enum", initialValue: "stretch" },
+  // BorderImage.Stretch
+  verticalTileMode: { type: "enum", initialValue: "stretch" },
+  progress: "real",
+  status: { type: "enum", initialValue: 1 // BorderImage.Null
+  } };
+
+QmlWeb.registerQmlType(QtQuick_BorderImage);
+
+// TODO
+// Currently only a skeleton implementation
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Canvas = function (_QtQuick_Item21) {
+  _inherits(QtQuick_Canvas, _QtQuick_Item21);
+
+  function QtQuick_Canvas() {
+    _classCallCheck(this, QtQuick_Canvas);
+
+    return _possibleConstructorReturn(this, (QtQuick_Canvas.__proto__ || Object.getPrototypeOf(QtQuick_Canvas)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_Canvas, [{
+    key: "cancelRequestAnimationFrame",
+    value: function cancelRequestAnimationFrame() /*handle*/{
+      return false;
+    }
+  }, {
+    key: "getContext",
+    value: function getContext() /*context_id, ...args*/{
+      return {};
+    }
+  }, {
+    key: "isImageError",
+    value: function isImageError() /*image*/{
+      return true;
+    }
+  }, {
+    key: "isImageLoaded",
+    value: function isImageLoaded() /*image*/{
+      return false;
+    }
+  }, {
+    key: "isImageLoading",
+    value: function isImageLoading() /*image*/{
+      return false;
+    }
+  }, {
+    key: "loadImage",
+    value: function loadImage(image) {
+      //loadImageAsync(image);
+      if (this.isImageLoaded(image)) {
+        this.imageLoaded();
+      }
+    }
+  }, {
+    key: "markDirty",
+    value: function markDirty(area) {
+      // if dirty
+      this.paint(area);
+    }
+  }, {
+    key: "requestAnimationFrame",
+    value: function requestAnimationFrame() /*callback*/{
+      return 0;
+    }
+  }, {
+    key: "requestPaint",
+    value: function requestPaint() {}
+  }, {
+    key: "save",
+    value: function save() /*file_name*/{
+      return false;
+    }
+  }, {
+    key: "toDataURL",
+    value: function toDataURL() /*mime_type*/{
+      return "";
+    }
+  }, {
+    key: "unloadImage",
+    value: function unloadImage() /*image*/{}
+  }]);
+
+  return QtQuick_Canvas;
+}(QtQuick_Item);
+
+QtQuick_Canvas.properties = {
+  available: { type: "bool", initialValue: true },
+  canvasSize: { type: "var", initialValue: [0, 0] },
+  canvasWindow: { type: "var", initialValue: [0, 0, 0, 0] },
+  context: { type: "var", initialValue: {} },
+  contextType: { type: "string", initialValue: "contextType" },
+  renderStrategy: "enum",
+  renderTarget: "enum",
+  tileSize: { type: "var", initialValue: [0, 0] }
+};
+QtQuick_Canvas.signals = {
+  imageLoaded: [],
+  paint: [{ type: "var", name: "region" }],
+  painted: []
+};
+
+QmlWeb.registerQmlType(QtQuick_Canvas);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_FocusScope = function (_QtQuick_Item22) {
+  _inherits(QtQuick_FocusScope, _QtQuick_Item22);
+
+  function QtQuick_FocusScope() {
+    _classCallCheck(this, QtQuick_FocusScope);
+
+    return _possibleConstructorReturn(this, (QtQuick_FocusScope.__proto__ || Object.getPrototypeOf(QtQuick_FocusScope)).apply(this, arguments));
+  }
+
+  return QtQuick_FocusScope;
+}(QtQuick_Item);
+
+QmlWeb.registerQmlType(QtQuick_FocusScope);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Image = function (_QtQuick_Item23) {
+  _inherits(QtQuick_Image, _QtQuick_Item23);
+
+  function QtQuick_Image(meta) {
+    _classCallCheck(this, QtQuick_Image);
+
+    var _this98 = _possibleConstructorReturn(this, (QtQuick_Image.__proto__ || Object.getPrototypeOf(QtQuick_Image)).call(this, meta));
+
+    _this98.sourceSize = new QmlWeb.QObject(_this98);
+    QmlWeb.createProperties(_this98.sourceSize, {
+      width: "int",
+      height: "int"
+    });
+
+    var bg = _this98.impl = document.createElement("div");
+    bg.style.pointerEvents = "none";
+    bg.style.height = "100%";
+    _this98.dom.appendChild(bg);
+
+    _this98.$img = new Image();
+    _this98.$img.addEventListener("load", function () {
+      var w = _this98.$img.naturalWidth;
+      var h = _this98.$img.naturalHeight;
+      _this98.sourceSize.width = w;
+      _this98.sourceSize.height = h;
+      _this98.implicitWidth = w;
+      _this98.implicitHeight = h;
+      _this98.progress = 1;
+      _this98.status = _this98.Image.Ready;
+    });
+    _this98.$img.addEventListener("error", function () {
+      _this98.status = _this98.Image.Error;
+    });
+
+    _this98.sourceChanged.connect(_this98, _this98.$onSourceChanged);
+    _this98.mirrorChanged.connect(_this98, _this98.$onMirrorChanged);
+    _this98.fillModeChanged.connect(_this98, _this98.$onFillModeChanged);
+    _this98.smoothChanged.connect(_this98, _this98.$onSmoothChanged);
+    return _this98;
+  }
+
+  _createClass(QtQuick_Image, [{
+    key: "$updateFillMode",
+    value: function $updateFillMode() {
+      var val = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : this.fillMode;
+
+      var style = this.impl.style;
+      switch (val) {
+        default:
+        case this.Image.Stretch:
+          style.backgroundRepeat = "auto";
+          style.backgroundSize = "100% 100%";
+          style.backgroundPosition = "auto";
+          break;
+        case this.Image.Tile:
+          style.backgroundRepeat = "auto";
+          style.backgroundSize = "auto";
+          style.backgroundPosition = "center";
+          break;
+        case this.Image.PreserveAspectFit:
+          style.backgroundRepeat = "no-repeat";
+          style.backgroundSize = "contain";
+          style.backgroundPosition = "center";
+          break;
+        case this.Image.PreserveAspectCrop:
+          style.backgroundRepeat = "no-repeat";
+          style.backgroundSize = "cover";
+          style.backgroundPosition = "center";
+          break;
+        case this.Image.TileVertically:
+          style.backgroundRepeat = "repeat-y";
+          style.backgroundSize = "100% auto";
+          style.backgroundPosition = "auto";
+          break;
+        case this.Image.TileHorizontally:
+          style.backgroundRepeat = "repeat-x";
+          style.backgroundSize = "auto 100%";
+          style.backgroundPosition = "auto";
+          break;
+      }
+    }
+  }, {
+    key: "$onSourceChanged",
+    value: function $onSourceChanged(source) {
+      var _this99 = this;
+
+      this.progress = 0;
+      this.status = this.Image.Loading;
+      var imageURL = QmlWeb.engine.$resolveImageURL(source);
+      this.impl.style.backgroundImage = "url(\"" + imageURL + "\")";
+      this.$img.src = imageURL;
+      if (this.$img.complete) {
+        setTimeout(function () {
+          _this99.progress = 1;
+          _this99.status = _this99.Image.Ready;
+        }, 0);
+      }
+      this.$updateFillMode();
+    }
+  }, {
+    key: "$onMirrorChanged",
+    value: function $onMirrorChanged(val) {
+      var transformRule = "scale(-1,1)";
+      if (!val) {
+        var index = this.transform.indexOf(transformRule);
+        if (index >= 0) {
+          this.transform.splice(index, 1);
+        }
+      } else {
+        this.transform.push(transformRule);
+      }
+      this.$updateTransform();
+    }
+  }, {
+    key: "$onFillModeChanged",
+    value: function $onFillModeChanged(val) {
+      this.$updateFillMode(val);
+    }
+  }, {
+    key: "$onSmoothChanged",
+    value: function $onSmoothChanged(val) {
+      var style = this.impl.style;
+      if (val) {
+        style.imageRendering = "auto";
+      } else {
+        style.imageRendering = "-webkit-optimize-contrast";
+        style.imageRendering = "-moz-crisp-edges";
+        style.imageRendering = "crisp-edges";
+        style.imageRendering = "pixelated";
+      }
+    }
+  }]);
+
+  return QtQuick_Image;
+}(QtQuick_Item);
+
+QtQuick_Image.enums = {
+  Image: {
+    Stretch: 1, PreserveAspectFit: 2, PreserveAspectCrop: 3,
+    Tile: 4, TileVertically: 5, TileHorizontally: 6,
+
+    Null: 1, Ready: 2, Loading: 3, Error: 4
+  }
+};
+QtQuick_Image.properties = {
+  asynchronous: { type: "bool", initialValue: true },
+  cache: { type: "bool", initialValue: true },
+  smooth: { type: "bool", initialValue: true },
+  fillMode: { type: "enum", initialValue: 1 }, // Image.Stretch
+  mirror: "bool",
+  progress: "real",
+  source: "url",
+  status: { type: "enum", initialValue: 1 // Image.Null
+  } };
+
+QmlWeb.registerQmlType(QtQuick_Image);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_AnimatedImage = function (_QtQuick_Image) {
+  _inherits(QtQuick_AnimatedImage, _QtQuick_Image);
+
+  function QtQuick_AnimatedImage() {
+    _classCallCheck(this, QtQuick_AnimatedImage);
+
+    return _possibleConstructorReturn(this, (QtQuick_AnimatedImage.__proto__ || Object.getPrototypeOf(QtQuick_AnimatedImage)).apply(this, arguments));
+  }
+
+  return QtQuick_AnimatedImage;
+}(QtQuick_Image);
+
+QmlWeb.registerQmlType(QtQuick_AnimatedImage);
+
+var keyDownSigs = {
+  42: "asteriskPressed",
+  46: "deletePressed",
+  48: "digit0Pressed",
+  49: "digit1Pressed",
+  51: "digit2Pressed",
+  52: "digit3Pressed",
+  53: "digit4Pressed",
+  54: "digit5Pressed",
+  55: "digit6Pressed",
+  56: "digit7Pressed",
+  57: "digit8Pressed",
+  58: "digit9Pressed",
+  40: "downPressed",
+  27: "escapePressed",
+  37: "leftPressed",
+  13: "returnPressed",
+  39: "rightPressed",
+  93: "selectPressed",
+  32: "spacePressed",
+  9: "tabPressed",
+  38: "upPressed",
+  183: "volumeDownPressed",
+  182: "volumeUpPressed"
+};
+
+var QMLKeysAttached = function (_QmlWeb$QObject13) {
+  _inherits(QMLKeysAttached, _QmlWeb$QObject13);
+
+  function QMLKeysAttached(parent) {
+    _classCallCheck(this, QMLKeysAttached);
+
+    var signalParams = [{ type: "variant", name: "event" }];
+    var Signal = QmlWeb.Signal;
+
+    var _this101 = _possibleConstructorReturn(this, (QMLKeysAttached.__proto__ || Object.getPrototypeOf(QMLKeysAttached)).call(this, parent));
+
+    _this101.asteriskPressed = Signal.signal(signalParams);
+    _this101.backPressed = Signal.signal(signalParams);
+    _this101.backtabPressed = Signal.signal(signalParams);
+    _this101.callPressed = Signal.signal(signalParams);
+    _this101.cancelPressed = Signal.signal(signalParams);
+    for (var i = 1; i < 5; ++i) {
+      _this101["context" + i + "Pressed"] = Signal.signal(signalParams);
+    }
+    _this101.deletePressed = Signal.signal(signalParams);
+    for (var _i7 = 0; _i7 < 10; ++_i7) {
+      _this101["digit" + _i7 + "Pressed"] = Signal.signal(signalParams);
+    }
+    _this101.downPressed = Signal.signal(signalParams);
+    _this101.enterPressed = Signal.signal(signalParams);
+    _this101.escapePressed = Signal.signal(signalParams);
+    _this101.flipPressed = Signal.signal(signalParams);
+    _this101.hangupPressed = Signal.signal(signalParams);
+    _this101.leftPressed = Signal.signal(signalParams);
+    _this101.menuPressed = Signal.signal(signalParams);
+    _this101.noPressed = Signal.signal(signalParams);
+    _this101.pressed = Signal.signal(signalParams);
+    _this101.released = Signal.signal(signalParams);
+    _this101.returnPressed = Signal.signal(signalParams);
+    _this101.rightPressed = Signal.signal(signalParams);
+    _this101.selectPressed = Signal.signal(signalParams);
+    _this101.spacePressed = Signal.signal(signalParams);
+    _this101.tabPressed = Signal.signal(signalParams);
+    _this101.upPressed = Signal.signal(signalParams);
+    _this101.volumeDownPressed = Signal.signal(signalParams);
+    _this101.volumeUpPressed = Signal.signal(signalParams);
+    _this101.yesPressed = Signal.signal(signalParams);
+    return _this101;
+  }
+
+  _createClass(QMLKeysAttached, [{
+    key: "$onPress",
+    value: function $onPress(event) {
+      this.pressed(event);
+      if (event.key === QmlWeb.Qt.Key_Backtab && event.modifiers === QmlWeb.Qt.ShiftModifier) {
+        this.backtabPressed(event);
+      } else if (event.key in keyDownSigs) {
+        this[keyDownSigs[event.key]](event);
+      }
+    }
+  }]);
+
+  return QMLKeysAttached;
+}(QmlWeb.QObject);
+
+var QtQuick_Keys = function (_QmlWeb$QObject14) {
+  _inherits(QtQuick_Keys, _QmlWeb$QObject14);
+
+  function QtQuick_Keys(meta) {
+    _classCallCheck(this, QtQuick_Keys);
+
+    var _this102 = _possibleConstructorReturn(this, (QtQuick_Keys.__proto__ || Object.getPrototypeOf(QtQuick_Keys)).call(this, meta));
+
+    throw new Error("Do not create objects of type Keys");
+    return _this102;
+  }
+
+  _createClass(QtQuick_Keys, null, [{
+    key: "getAttachedObject",
+    value: function getAttachedObject() {
+      if (!this.$Keys) {
+        this.$Keys = new QMLKeysAttached(this);
+      }
+      return this.$Keys;
+    }
+  }]);
+
+  return QtQuick_Keys;
+}(QmlWeb.QObject);
+
+QmlWeb.registerQmlType(QtQuick_Keys);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_ListElement = function (_QtQml_QtObject20) {
+  _inherits(QtQuick_ListElement, _QtQml_QtObject20);
+
+  function QtQuick_ListElement() {
+    _classCallCheck(this, QtQuick_ListElement);
+
+    return _possibleConstructorReturn(this, (QtQuick_ListElement.__proto__ || Object.getPrototypeOf(QtQuick_ListElement)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_ListElement, [{
+    key: "$setCustomData",
+    value: function $setCustomData(propName, value) {
+      QmlWeb.createProperty("variant", this, propName, {
+        initialValue: value
+      });
+    }
+  }]);
+
+  return QtQuick_ListElement;
+}(QtQml_QtObject);
+
+QmlWeb.registerQmlType(QtQuick_ListElement);
+
+// eslint-disable-next-line no-undef
+
+var QtQml_Models_ListElement = function (_QtQuick_ListElement) {
+  _inherits(QtQml_Models_ListElement, _QtQuick_ListElement);
+
+  function QtQml_Models_ListElement() {
+    _classCallCheck(this, QtQml_Models_ListElement);
+
+    return _possibleConstructorReturn(this, (QtQml_Models_ListElement.__proto__ || Object.getPrototypeOf(QtQml_Models_ListElement)).apply(this, arguments));
+  }
+
+  return QtQml_Models_ListElement;
+}(QtQuick_ListElement);
+
+QtQml_Models_ListElement.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQml_Models_ListElement);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_ListModel = function (_QtQml_QtObject21) {
+  _inherits(QtQuick_ListModel, _QtQml_QtObject21);
+
+  function QtQuick_ListModel(meta) {
+    _classCallCheck(this, QtQuick_ListModel);
+
+    var _this105 = _possibleConstructorReturn(this, (QtQuick_ListModel.__proto__ || Object.getPrototypeOf(QtQuick_ListModel)).call(this, meta));
+
+    _this105.$firstItem = true;
+    _this105.$itemsChanged.connect(_this105, _this105.$on$itemsChanged);
+    _this105.$model = new QmlWeb.JSItemModel();
+    _this105.$model.data = function (index, role) {
+      return _this105.$items[index][role];
+    };
+    _this105.$model.rowCount = function () {
+      return _this105.$items.length;
+    };
+    return _this105;
+  }
+
+  _createClass(QtQuick_ListModel, [{
     key: "$on$itemsChanged",
     value: function $on$itemsChanged(newVal) {
       this.count = this.$items.length;
@@ -6905,97 +10994,57 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class33;
-}());
+  return QtQuick_ListModel;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "ListView",
-  versions: /.*/,
-  baseClass: "Repeater",
-  properties: {
-    orientation: "enum",
-    spacing: "real"
-  }
-}, function () {
-  function _class34(meta) {
-    _classCallCheck(this, _class34);
+QtQuick_ListModel.properties = {
+  count: "int",
+  $items: "list"
+};
+QtQuick_ListModel.defaultProperty = "$items";
 
-    QmlWeb.callSuper(this, meta);
-    this.modelChanged.connect(this, this.$styleChanged);
-    this.delegateChanged.connect(this, this.$styleChanged);
-    this.orientationChanged.connect(this, this.$styleChanged);
-    this.spacingChanged.connect(this, this.$styleChanged);
-    this._childrenInserted.connect(this, this.$applyStyleOnItem);
+QmlWeb.registerQmlType(QtQuick_ListModel);
+
+// eslint-disable-next-line no-undef
+
+var QtQml_Models_ListModel = function (_QtQuick_ListModel) {
+  _inherits(QtQml_Models_ListModel, _QtQuick_ListModel);
+
+  function QtQml_Models_ListModel() {
+    _classCallCheck(this, QtQml_Models_ListModel);
+
+    return _possibleConstructorReturn(this, (QtQml_Models_ListModel.__proto__ || Object.getPrototypeOf(QtQml_Models_ListModel)).apply(this, arguments));
   }
 
-  _createClass(_class34, [{
-    key: "container",
-    value: function container() {
-      return this;
-    }
-  }, {
-    key: "$applyStyleOnItem",
-    value: function $applyStyleOnItem($item) {
-      var Qt = QmlWeb.Qt;
-      $item.dom.style.position = "initial";
-      if (this.orientation === Qt.Horizontal) {
-        $item.dom.style.display = "inline-block";
-        if ($item !== this.$items[0]) {
-          $item.dom.style["margin-left"] = this.spacing + "px";
-        }
-      } else {
-        $item.dom.style.display = "block";
-        if ($item !== this.$items[0]) {
-          $item.dom.style["margin-top"] = this.spacing + "px";
-        }
-      }
-    }
-  }, {
-    key: "$styleChanged",
-    value: function $styleChanged() {
-      for (var i = 0; i < this.$items.length; ++i) {
-        this.$applyStyleOnItem(this.$items[i]);
-      }
-    }
-  }]);
+  return QtQml_Models_ListModel;
+}(QtQuick_ListModel);
 
-  return _class34;
-}());
+QtQml_Models_ListModel.versions = /^2\./;
+QtQml_Models_ListModel.defaultProperty = "$items";
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Loader",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    active: { type: "bool", initialValue: true },
-    asynchronous: "bool",
-    item: "var",
-    progress: "real",
-    source: "url",
-    sourceComponent: "Component",
-    status: { type: "enum", initialValue: 1 }
-  },
-  signals: {
-    loaded: []
-  }
-}, function () {
-  function _class35(meta) {
-    _classCallCheck(this, _class35);
+QmlWeb.registerQmlType(QtQml_Models_ListModel);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.$sourceUrl = "";
+var QtQuick_Loader = function (_QtQuick_Item24) {
+  _inherits(QtQuick_Loader, _QtQuick_Item24);
 
-    this.activeChanged.connect(this, this.$onActiveChanged);
-    this.sourceChanged.connect(this, this.$onSourceChanged);
-    this.sourceComponentChanged.connect(this, this.$onSourceComponentChanged);
-    this.widthChanged.connect(this, this.$updateGeometry);
-    this.heightChanged.connect(this, this.$updateGeometry);
+  function QtQuick_Loader(meta) {
+    _classCallCheck(this, QtQuick_Loader);
+
+    var _this107 = _possibleConstructorReturn(this, (QtQuick_Loader.__proto__ || Object.getPrototypeOf(QtQuick_Loader)).call(this, meta));
+
+    _this107.$sourceUrl = "";
+
+    _this107.activeChanged.connect(_this107, _this107.$onActiveChanged);
+    _this107.sourceChanged.connect(_this107, _this107.$onSourceChanged);
+    _this107.sourceComponentChanged.connect(_this107, _this107.$onSourceComponentChanged);
+    _this107.widthChanged.connect(_this107, _this107.$updateGeometry);
+    _this107.heightChanged.connect(_this107, _this107.$updateGeometry);
+    return _this107;
   }
 
-  _createClass(_class35, [{
+  _createClass(QtQuick_Loader, [{
     key: "$onActiveChanged",
     value: function $onActiveChanged() {
       if (!this.active) {
@@ -7024,7 +11073,7 @@ QmlWeb.registerQmlType({
 
       var tree = QmlWeb.engine.loadComponent(fileName);
       var QMLComponent = QmlWeb.getConstructor("QtQml", "2.0", "Component");
-      var meta = { object: tree, context: this, parent: this };
+      var meta = { object: tree, context: this.$context, parent: this };
       var qmlComponent = new QMLComponent(meta);
       qmlComponent.$basePath = QmlWeb.engine.extractBasePath(tree.$file);
       qmlComponent.$imports = tree.$imports;
@@ -7087,7 +11136,6 @@ QmlWeb.registerQmlType({
     key: "$createComponentObject",
     value: function $createComponentObject(qmlComponent, parent) {
       var newComponent = qmlComponent.createObject(parent);
-      qmlComponent.finalizeImports();
       if (QmlWeb.engine.operationState !== QmlWeb.QMLOperationState.Init) {
         // We don't call those on first creation, as they will be called
         // by the regular creation-procedures at the right time.
@@ -7116,90 +11164,133 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class35;
-}());
+  return QtQuick_Loader;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "MouseArea",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    acceptedButtons: { type: "variant", initialValue: 1 }, // Qt.LeftButton
-    enabled: { type: "bool", initialValue: true },
-    hoverEnabled: "bool",
-    mouseX: "real",
-    mouseY: "real",
-    pressed: "bool",
-    containsMouse: "bool",
-    pressedButtons: { type: "variant", initialValue: 0 },
-    cursorShape: "enum" // Qt.ArrowCursor
-  },
-  signals: {
-    clicked: [{ type: "variant", name: "mouse" }],
-    entered: [],
-    exited: [],
-    positionChanged: [{ type: "variant", name: "mouse" }]
-  }
-}, function () {
-  function _class36(meta) {
-    var _this29 = this;
+QtQuick_Loader.properties = {
+  active: { type: "bool", initialValue: true },
+  asynchronous: "bool",
+  item: "var",
+  progress: "real",
+  source: "url",
+  sourceComponent: "Component",
+  status: { type: "enum", initialValue: 1 }
+};
+QtQuick_Loader.signals = {
+  loaded: []
+};
 
-    _classCallCheck(this, _class36);
+QmlWeb.registerQmlType(QtQuick_Loader);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.dom.style.pointerEvents = "all";
+var QtQuick_MouseArea = function (_QtQuick_Item25) {
+  _inherits(QtQuick_MouseArea, _QtQuick_Item25);
+
+  function QtQuick_MouseArea(meta) {
+    _classCallCheck(this, QtQuick_MouseArea);
+
+    var _this108 = _possibleConstructorReturn(this, (QtQuick_MouseArea.__proto__ || Object.getPrototypeOf(QtQuick_MouseArea)).call(this, meta));
+
+    _this108.dom.style.pointerEvents = "all";
 
     // IE does not handle mouse clicks to transparent divs, so we have
     // to set a background color and make it invisible using opacity
     // as that doesn't affect the mouse handling.
-    this.dom.style.backgroundColor = "white";
-    this.dom.style.opacity = 0;
+    _this108.dom.style.backgroundColor = "white";
+    _this108.dom.style.opacity = 0;
 
-    this.cursorShapeChanged.connect(this, this.$onCursorShapeChanged);
+    _this108.cursorShapeChanged.connect(_this108, _this108.$onCursorShapeChanged);
 
-    this.dom.addEventListener("click", function (e) {
-      return _this29.$handleClick(e);
+    _this108.dom.addEventListener("click", function (e) {
+      return _this108.$handleClick(e);
     });
-    this.dom.addEventListener("contextmenu", function (e) {
-      return _this29.$handleClick(e);
+    _this108.dom.addEventListener("contextmenu", function (e) {
+      return _this108.$handleClick(e);
     });
-    var handleMouseUp = function handleMouseUp() {
-      _this29.pressed = false;
-      _this29.pressedButtons = 0;
-      document.removeEventListener("mouseup", handleMouseUp);
+    var handleMouseMove = function handleMouseMove(e) {
+      if (!_this108.enabled || !_this108.hoverEnabled && !_this108.pressed) return;
+      _this108.$handlePositionChanged(e);
     };
-    this.dom.addEventListener("mousedown", function (e) {
-      if (!_this29.enabled) return;
-      var mouse = _this29.$eventToMouse(e);
-      _this29.mouseX = mouse.x;
-      _this29.mouseY = mouse.y;
-      _this29.pressed = true;
-      _this29.pressedButtons = mouse.button;
+    var handleMouseUp = function handleMouseUp(e) {
+      var mouse = _this108.$eventToMouse(e);
+      _this108.pressed = false;
+      _this108.containsPress = false;
+      _this108.pressedButtons = 0;
+      _this108.released(mouse);
+      document.removeEventListener("mouseup", handleMouseUp);
+      _this108.$clientTransform = undefined;
+      document.removeEventListener("mousemove", handleMouseMove);
+    };
+    _this108.dom.addEventListener("mousedown", function (e) {
+      if (!_this108.enabled) return;
+      // Handle scale and translate transformations
+      var boundingRect = _this108.dom.getBoundingClientRect();
+      _this108.$clientTransform = {
+        x: boundingRect.left,
+        y: boundingRect.top,
+        xScale: _this108.width ? (boundingRect.right - boundingRect.left) / _this108.width : 1,
+        yScale: _this108.height ? (boundingRect.bottom - boundingRect.top) / _this108.height : 1
+      };
+      var mouse = _this108.$eventToMouse(e);
+      _this108.mouseX = mouse.x;
+      _this108.mouseY = mouse.y;
+      _this108.pressed = true;
+      _this108.containsPress = true;
+      _this108.pressedButtons = mouse.button;
+      _this108.$Signals.pressed(mouse);
       document.addEventListener("mouseup", handleMouseUp);
+      document.addEventListener("mousemove", handleMouseMove);
     });
-    this.dom.addEventListener("mouseover", function () {
-      _this29.containsMouse = true;
-      _this29.entered();
+    _this108.dom.addEventListener("mouseover", function () {
+      _this108.containsMouse = true;
+      _this108.containsPress = _this108.pressed;
+      _this108.entered();
     });
-    this.dom.addEventListener("mouseout", function () {
-      _this29.containsMouse = false;
-      _this29.exited();
+    _this108.dom.addEventListener("mouseout", function () {
+      _this108.containsMouse = false;
+      _this108.containsPress = false;
+      _this108.exited();
     });
-    this.dom.addEventListener("mousemove", function (e) {
-      if (!_this29.enabled || !_this29.hoverEnabled && !_this29.pressed) return;
-      var mouse = _this29.$eventToMouse(e);
-      _this29.mouseX = mouse.x;
-      _this29.mouseY = mouse.y;
-      _this29.positionChanged(mouse);
+    // This is to emit positionChanged for `hoverEnabled` only. When `pressed`,
+    // `positionChanged` is handled by a temporary `mousemove` event listener
+    // on `document`.
+    _this108.dom.addEventListener("mousemove", function (e) {
+      if (!_this108.enabled || !_this108.hoverEnabled || _this108.pressed) return;
+      _this108.$handlePositionChanged(e);
     });
+    _this108.dom.addEventListener("wheel", function (e) {
+      _this108.$handleWheel(e);
+    });
+    return _this108;
   }
 
-  _createClass(_class36, [{
+  _createClass(QtQuick_MouseArea, [{
     key: "$onCursorShapeChanged",
     value: function $onCursorShapeChanged() {
       this.dom.style.cursor = this.$cursorShapeToCSS();
+    }
+  }, {
+    key: "$handlePositionChanged",
+    value: function $handlePositionChanged(e) {
+      var mouse = this.$eventToMouse(e);
+      this.mouseX = mouse.x;
+      this.mouseY = mouse.y;
+      this.positionChanged(mouse);
+    }
+  }, {
+    key: "$handleWheel",
+    value: function $handleWheel(e) {
+      var wheel = this.$eventToMouse(e);
+      wheel.angleDelta = { x: e.deltaX, y: e.deltaY };
+      wheel.accepted = false;
+
+      this.wheel(wheel);
+
+      if (wheel.accepted) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
     }
   }, {
     key: "$handleClick",
@@ -7216,13 +11307,20 @@ QmlWeb.registerQmlType({
     key: "$eventToMouse",
     value: function $eventToMouse(e) {
       var Qt = QmlWeb.Qt;
-      return {
+      var mouse = {
         accepted: true,
         button: e.button === 0 ? Qt.LeftButton : e.button === 1 ? Qt.MiddleButton : e.button === 2 ? Qt.RightButton : 0,
-        modifiers: e.ctrlKey * Qt.CtrlModifier | e.altKey * Qt.AltModifier | e.shiftKey * Qt.ShiftModifier | e.metaKey * Qt.MetaModifier,
-        x: e.offsetX || e.layerX,
-        y: e.offsetY || e.layerY
+        modifiers: e.ctrlKey * Qt.CtrlModifier | e.altKey * Qt.AltModifier | e.shiftKey * Qt.ShiftModifier | e.metaKey * Qt.MetaModifier
       };
+      if (this.$clientTransform) {
+        // Handle scale and translate transformations
+        mouse.x = (e.clientX - this.$clientTransform.x) / this.$clientTransform.xScale;
+        mouse.y = (e.clientY - this.$clientTransform.y) / this.$clientTransform.yScale;
+      } else {
+        mouse.x = e.offsetX || e.layerX;
+        mouse.y = e.offsetY || e.layerY;
+      }
+      return mouse;
     }
 
     // eslint-disable-next-line complexity
@@ -7283,132 +11381,82 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class36;
-}());
+  return QtQuick_MouseArea;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "NumberAnimation",
-  versions: /.*/,
-  baseClass: "PropertyAnimation"
-}, function () {
-  function _class37(meta) {
-    var _this30 = this;
+QtQuick_MouseArea.properties = {
+  acceptedButtons: { type: "variant", initialValue: 1 }, // Qt.LeftButton
+  enabled: { type: "bool", initialValue: true },
+  hoverEnabled: "bool",
+  mouseX: "real",
+  mouseY: "real",
+  pressed: "bool",
+  containsMouse: "bool",
+  containsPress: "bool",
+  pressedButtons: { type: "variant", initialValue: 0 },
+  cursorShape: "enum" // Qt.ArrowCursor
+};
+QtQuick_MouseArea.signals = {
+  canceled: [],
+  clicked: [{ type: "variant", name: "mouse" }],
+  doubleClicked: [{ type: "variant", name: "mouse" }],
+  entered: [],
+  exited: [],
+  positionChanged: [{ type: "variant", name: "mouse" }],
+  pressAndHold: [{ type: "variant", name: "mouse" }],
+  pressed: [{ type: "variant", name: "mouse" }],
+  released: [{ type: "variant", name: "mouse" }],
+  wheel: [{ type: "variant", name: "wheel" }]
+};
 
-    _classCallCheck(this, _class37);
+QmlWeb.registerQmlType(QtQuick_MouseArea);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.$at = 0;
-    this.$loop = 0;
+var QtQuick_OpacityAnimator = function (_QtQuick_Animator) {
+  _inherits(QtQuick_OpacityAnimator, _QtQuick_Animator);
 
-    QmlWeb.engine.$addTicker(function () {
-      return _this30.$ticker.apply(_this30, arguments);
-    });
-    this.runningChanged.connect(this, this.$onRunningChanged);
+  function QtQuick_OpacityAnimator() {
+    _classCallCheck(this, QtQuick_OpacityAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_OpacityAnimator.__proto__ || Object.getPrototypeOf(QtQuick_OpacityAnimator)).apply(this, arguments));
   }
 
-  _createClass(_class37, [{
-    key: "$startLoop",
-    value: function $startLoop() {
-      for (var i in this.$actions) {
-        var _action3 = this.$actions[i];
-        _action3.from = _action3.from !== undefined ? _action3.from : _action3.target[_action3.property];
-      }
-      this.$at = 0;
-    }
-  }, {
-    key: "$ticker",
-    value: function $ticker(now, elapsed) {
-      if (!this.running && this.$loop !== -1 || this.paused) {
-        // $loop === -1 is a marker to just finish this run
-        return;
-      }
-      if (this.$at === 0 && this.$loop === 0 && !this.$actions.length) {
-        this.$redoActions();
-      }
-      this.$at += elapsed / this.duration;
-      if (this.$at >= 1) {
-        this.complete();
-        return;
-      }
-      for (var i in this.$actions) {
-        var _action4 = this.$actions[i];
-        var value = _action4.from + (_action4.to - _action4.from) * this.easing.$valueForProgress(this.$at);
-        var property = _action4.target.$properties[_action4.property];
-        property.set(value, QmlWeb.QMLProperty.ReasonAnimation);
-      }
-    }
-  }, {
-    key: "$onRunningChanged",
-    value: function $onRunningChanged(newVal) {
-      if (newVal) {
-        this.$startLoop();
-        this.paused = false;
-      } else if (this.alwaysRunToEnd && this.$at < 1) {
-        this.$loop = -1; // -1 is used as a marker to stop
-      } else {
-        this.$loop = 0;
-        this.$actions = [];
-      }
-    }
-  }, {
-    key: "complete",
-    value: function complete() {
-      for (var i in this.$actions) {
-        var _action5 = this.$actions[i];
-        var property = _action5.target.$properties[_action5.property];
-        property.set(_action5.to, QmlWeb.QMLProperty.ReasonAnimation);
-      }
-      this.$loop++;
-      if (this.$loop === this.loops) {
-        this.running = false;
-      } else if (!this.running) {
-        this.$actions = [];
-      } else {
-        this.$startLoop(this);
-      }
-    }
-  }]);
+  return QtQuick_OpacityAnimator;
+}(QtQuick_Animator);
 
-  return _class37;
-}());
+QtQuick_OpacityAnimator.versions = /^2\./;
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "ParallelAnimation",
-  versions: /.*/,
-  baseClass: "Animation",
-  enums: {
-    Animation: { Infinite: Math.Infinite }
-  },
-  properties: {
-    animations: "list"
-  },
-  defaultProperty: "animations"
-}, function () {
-  function _class38(meta) {
-    var _this31 = this;
+QmlWeb.registerQmlType(QtQuick_OpacityAnimator);
 
-    _classCallCheck(this, _class38);
+// eslint-disable-next-line no-undef
 
-    QmlWeb.callSuper(this, meta);
+var QtQuick_ParallelAnimation = function (_QtQuick_Animation2) {
+  _inherits(QtQuick_ParallelAnimation, _QtQuick_Animation2);
 
-    this.$runningAnimations = 0;
+  function QtQuick_ParallelAnimation(meta) {
+    _classCallCheck(this, QtQuick_ParallelAnimation);
 
-    this.animationsChanged.connect(this, this.$onAnimationsChanged);
+    var _this110 = _possibleConstructorReturn(this, (QtQuick_ParallelAnimation.__proto__ || Object.getPrototypeOf(QtQuick_ParallelAnimation)).call(this, meta));
+
+    _this110.$runningAnimations = 0;
+
+    _this110.animationsChanged.connect(_this110, _this110.$onAnimationsChanged);
+    _this110.runningChanged.connect(_this110, _this110.$onRunningChanged);
+    _this110.pausedChanged.connect(_this110, _this110.$onPausedChanged);
 
     QmlWeb.engine.$registerStart(function () {
-      if (!_this31.running) return;
+      if (!_this110.running) return;
       self.running = false; // toggled back by start();
       self.start();
     });
     QmlWeb.engine.$registerStop(function () {
-      return _this31.stop();
+      return _this110.stop();
     });
+    return _this110;
   }
 
-  _createClass(_class38, [{
+  _createClass(QtQuick_ParallelAnimation, [{
     key: "$onAnimationsChanged",
     value: function $onAnimationsChanged() {
       var flags = QmlWeb.Signal.UniqueConnection;
@@ -7420,9 +11468,28 @@ QmlWeb.registerQmlType({
   }, {
     key: "$animationFinished",
     value: function $animationFinished(newVal) {
-      this.$runningAnimations += newVal ? 1 : -1;
-      if (this.$runningAnimations === 0) {
+      if (!newVal && this.$runningAnimations === 0) {
         this.running = false;
+      }
+    }
+  }, {
+    key: "$onRunningChanged",
+    value: function $onRunningChanged(newVal) {
+      if (newVal) {
+        for (var i = 0; i < this.animations.length; i++) {
+          this.animations[i].start();
+        }
+      } else {
+        for (var _i8 = 0; _i8 < this.animations.length; _i8++) {
+          this.animations[_i8].stop();
+        }
+      }
+    }
+  }, {
+    key: "$onPausedChanged",
+    value: function $onPausedChanged(newVal) {
+      for (var i = 0; i < this.animations.length; i++) {
+        this.animations[i].paused = newVal;
       }
     }
   }, {
@@ -7430,50 +11497,116 @@ QmlWeb.registerQmlType({
     value: function start() {
       if (this.running) return;
       this.running = true;
-      for (var i = 0; i < this.animations.length; i++) {
-        this.animations[i].start();
-      }
     }
   }, {
     key: "stop",
     value: function stop() {
       if (!this.running) return;
-      for (var i = 0; i < this.animations.length; i++) {
-        this.animations[i].stop();
-      }
       this.running = false;
     }
   }, {
     key: "complete",
     value: function complete() {
       this.stop();
+      this.$Signals.finished();
+    }
+  }, {
+    key: "$runningAnimations",
+    get: function get() {
+      var count = 0;
+      for (var i = 0; i < this.animations.length; i++) {
+        count += this.animations[i].running ? 1 : 0;
+      }
+      return count;
     }
   }]);
 
-  return _class38;
-}());
+  return QtQuick_ParallelAnimation;
+}(QtQuick_Animation);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Positioner",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    spacing: "int"
+QtQuick_ParallelAnimation.enums = {
+  Animation: { Infinite: Math.Infinite }
+};
+QtQuick_ParallelAnimation.properties = {
+  animations: "list"
+};
+QtQuick_ParallelAnimation.defaultProperty = "animations";
+
+QmlWeb.registerQmlType(QtQuick_ParallelAnimation);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_PauseAnimation = function (_QtQuick_Animation3) {
+  _inherits(QtQuick_PauseAnimation, _QtQuick_Animation3);
+
+  function QtQuick_PauseAnimation(meta) {
+    _classCallCheck(this, QtQuick_PauseAnimation);
+
+    var _this111 = _possibleConstructorReturn(this, (QtQuick_PauseAnimation.__proto__ || Object.getPrototypeOf(QtQuick_PauseAnimation)).call(this, meta));
+
+    _this111.$at = 0;
+
+    QmlWeb.engine.$addTicker(function () {
+      return _this111.$ticker.apply(_this111, arguments);
+    });
+    _this111.runningChanged.connect(_this111, _this111.$onRunningChanged);
+    return _this111;
   }
-}, function () {
-  function _class39(meta) {
-    _classCallCheck(this, _class39);
 
-    QmlWeb.callSuper(this, meta);
+  _createClass(QtQuick_PauseAnimation, [{
+    key: "$ticker",
+    value: function $ticker(now, elapsed) {
+      if (!this.running || this.paused) {
+        return;
+      }
+      this.$at += elapsed / this.duration;
+      if (this.$at >= 1) {
+        this.complete();
+      }
+    }
+  }, {
+    key: "$onRunningChanged",
+    value: function $onRunningChanged(newVal) {
+      if (newVal) {
+        this.$at = 0;
+        this.paused = false;
+      }
+    }
+  }, {
+    key: "complete",
+    value: function complete() {
+      this.running = false;
+      this.$Signals.finished();
+    }
+  }]);
 
-    this.childrenChanged.connect(this, this.$onChildrenChanged);
-    this.spacingChanged.connect(this, this.layoutChildren);
-    this.childrenChanged.connect(this, this.layoutChildren);
-    this.layoutChildren();
+  return QtQuick_PauseAnimation;
+}(QtQuick_Animation);
+
+QtQuick_PauseAnimation.properties = {
+  duration: { type: "int", initialValue: 250 }
+};
+
+QmlWeb.registerQmlType(QtQuick_PauseAnimation);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Positioner = function (_QtQuick_Item26) {
+  _inherits(QtQuick_Positioner, _QtQuick_Item26);
+
+  function QtQuick_Positioner(meta) {
+    _classCallCheck(this, QtQuick_Positioner);
+
+    var _this112 = _possibleConstructorReturn(this, (QtQuick_Positioner.__proto__ || Object.getPrototypeOf(QtQuick_Positioner)).call(this, meta));
+
+    _this112.childrenChanged.connect(_this112, _this112.$onChildrenChanged);
+    _this112.spacingChanged.connect(_this112, _this112.layoutChildren);
+    _this112.childrenChanged.connect(_this112, _this112.layoutChildren);
+    _this112.layoutChildren();
+    return _this112;
   }
 
-  _createClass(_class39, [{
+  _createClass(QtQuick_Positioner, [{
     key: "$onChildrenChanged",
     value: function $onChildrenChanged() {
       var flags = QmlWeb.Signal.UniqueConnection;
@@ -7484,58 +11617,357 @@ QmlWeb.registerQmlType({
         child.visibleChanged.connect(this, this.layoutChildren, flags);
       }
     }
+  }, {
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      // noop, defined in individual positioners
+    }
   }]);
 
-  return _class39;
-}());
+  return QtQuick_Positioner;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "PropertyAnimation",
-  versions: /.*/,
-  baseClass: "Animation",
-  properties: {
-    duration: { type: "int", initialValue: 250 },
-    from: "real",
-    to: "real",
-    properties: "string",
-    property: "string",
-    target: "QtObject",
-    targets: "list"
+QtQuick_Positioner.properties = {
+  spacing: "int",
+  padding: "int"
+};
+
+QmlWeb.registerQmlType(QtQuick_Positioner);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Column = function (_QtQuick_Positioner) {
+  _inherits(QtQuick_Column, _QtQuick_Positioner);
+
+  function QtQuick_Column() {
+    _classCallCheck(this, QtQuick_Column);
+
+    return _possibleConstructorReturn(this, (QtQuick_Column.__proto__ || Object.getPrototypeOf(QtQuick_Column)).apply(this, arguments));
   }
-}, function () {
-  function _class40(meta) {
-    _classCallCheck(this, _class40);
 
-    QmlWeb.callSuper(this, meta);
+  _createClass(QtQuick_Column, [{
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      var curPos = this.padding;
+      var maxWidth = 0;
+      for (var i = 0; i < this.children.length; i++) {
+        var child = this.children[i];
+        if (!child.visible || !child.width || !child.height) {
+          continue;
+        }
+        maxWidth = child.width > maxWidth ? child.width : maxWidth;
+        child.y = curPos + this.padding;
+        if (this.padding > 0) child.x = this.padding;
+        curPos += child.height + this.spacing;
+      }
+      this.implicitWidth = maxWidth + this.padding * 2;
+      this.implicitHeight = curPos - this.spacing + this.padding;
+      // We want no spacing at the bottom side
+    }
+  }]);
 
-    var createProperty = QmlWeb.createProperty;
-    this.easing = new QmlWeb.QObject(this);
-    createProperty("enum", this.easing, "type", { initialValue: this.Easing.Linear });
-    createProperty("real", this.easing, "amplitude", { initialValue: 1 });
-    createProperty("real", this.easing, "overshoot", { initialValue: 1.70158 });
-    createProperty("real", this.easing, "period", { initialValue: 0.3 });
+  return QtQuick_Column;
+}(QtQuick_Positioner);
 
-    this.easing.$valueForProgress = function (t) {
+QmlWeb.registerQmlType(QtQuick_Column);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Flow = function (_QtQuick_Positioner2) {
+  _inherits(QtQuick_Flow, _QtQuick_Positioner2);
+
+  function QtQuick_Flow(meta) {
+    _classCallCheck(this, QtQuick_Flow);
+
+    var _this114 = _possibleConstructorReturn(this, (QtQuick_Flow.__proto__ || Object.getPrototypeOf(QtQuick_Flow)).call(this, meta));
+
+    _this114.flowChanged.connect(_this114, _this114.layoutChildren);
+    _this114.layoutDirectionChanged.connect(_this114, _this114.layoutChildren);
+    _this114.widthChanged.connect(_this114, _this114.layoutChildren);
+    _this114.heightChanged.connect(_this114, _this114.layoutChildren);
+    _this114.layoutChildren();
+    return _this114;
+  }
+
+  _createClass(QtQuick_Flow, [{
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      if (this.flow === undefined) {
+        // Flow has not been fully initialized yet
+        return;
+      }
+
+      var curHPos = 0;
+      var curVPos = 0;
+      var rowSize = 0;
+      for (var i = 0; i < this.children.length; i++) {
+        var child = this.children[i];
+        if (!child.visible || !child.width || !child.height) {
+          continue;
+        }
+
+        if (this.flow === this.Flow.LeftToRight) {
+          if (!this.$isUsingImplicitWidth && curHPos + child.width > this.width) {
+            curHPos = 0;
+            curVPos += rowSize + this.spacing;
+            rowSize = 0;
+          }
+          rowSize = child.height > rowSize ? child.height : rowSize;
+          child.x = this.layoutDirection === this.Flow.TopToBottom ? this.width - curHPos - child.width : curHPos;
+          child.y = curVPos;
+          curHPos += child.width + this.spacing;
+        } else {
+          // Flow.TopToBottom
+          if (!this.$isUsingImplicitHeight && curVPos + child.height > this.height) {
+            curVPos = 0;
+            curHPos += rowSize + this.spacing;
+            rowSize = 0;
+          }
+          rowSize = child.width > rowSize ? child.width : rowSize;
+          child.x = this.layoutDirection === this.Flow.TopToBottom ? this.width - curHPos - child.width : curHPos;
+          child.y = curVPos;
+          curVPos += child.height + this.spacing;
+        }
+      }
+
+      if (this.flow === this.Flow.LeftToRight) {
+        this.implicitWidth = curHPos - this.spacing;
+        this.implicitHeight = curVPos + rowSize;
+      } else {
+        // Flow.TopToBottom
+        this.implicitWidth = curHPos + rowSize;
+        this.implicitHeight = curVPos - this.spacing;
+      }
+    }
+  }]);
+
+  return QtQuick_Flow;
+}(QtQuick_Positioner);
+
+QtQuick_Flow.enums = {
+  Flow: { LeftToRight: 0, TopToBottom: 1 }
+};
+QtQuick_Flow.properties = {
+  flow: "enum", // Flow.LeftToRight
+  layoutDirection: "enum" // Flow.LeftToRight
+};
+
+QmlWeb.registerQmlType(QtQuick_Flow);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Grid = function (_QtQuick_Positioner3) {
+  _inherits(QtQuick_Grid, _QtQuick_Positioner3);
+
+  function QtQuick_Grid(meta) {
+    _classCallCheck(this, QtQuick_Grid);
+
+    var _this115 = _possibleConstructorReturn(this, (QtQuick_Grid.__proto__ || Object.getPrototypeOf(QtQuick_Grid)).call(this, meta));
+
+    _this115.columnsChanged.connect(_this115, _this115.layoutChildren);
+    _this115.rowsChanged.connect(_this115, _this115.layoutChildren);
+    _this115.flowChanged.connect(_this115, _this115.layoutChildren);
+    _this115.layoutDirectionChanged.connect(_this115, _this115.layoutChildren);
+    _this115.layoutChildren();
+    return _this115;
+  }
+
+  _createClass(QtQuick_Grid, [{
+    key: "layoutChildren",
+    value: function layoutChildren() {
+      // How many items are actually visible?
+      var visibleItems = this.$getVisibleItems();
+
+      // How many rows and columns do we need?
+
+      var _$calculateSize = this.$calculateSize(visibleItems.length),
+          _$calculateSize2 = _slicedToArray(_$calculateSize, 2),
+          c = _$calculateSize2[0],
+          r = _$calculateSize2[1];
+
+      // How big are the colums/rows?
+
+
+      var _$calculateGrid = this.$calculateGrid(visibleItems, c, r),
+          _$calculateGrid2 = _slicedToArray(_$calculateGrid, 2),
+          colWidth = _$calculateGrid2[0],
+          rowHeight = _$calculateGrid2[1];
+
+      // Do actual positioning
+      // When layoutDirection is RightToLeft we need oposite order of coumns
+
+
+      var step = this.layoutDirection === 1 ? -1 : 1;
+      var startingPoint = this.layoutDirection === 1 ? c - 1 : 0;
+      var endPoint = this.layoutDirection === 1 ? -1 : c;
+      var curHPos = 0;
+      var curVPos = 0;
+      if (this.flow === 0) {
+        for (var i = 0; i < r; i++) {
+          for (var j = startingPoint; j !== endPoint; j += step) {
+            var _item = visibleItems[i * c + j];
+            if (!_item) {
+              break;
+            }
+            _item.x = curHPos;
+            _item.y = curVPos;
+
+            curHPos += colWidth[j] + this.spacing;
+          }
+          curVPos += rowHeight[i] + this.spacing;
+          curHPos = 0;
+        }
+      } else {
+        for (var _i9 = startingPoint; _i9 !== endPoint; _i9 += step) {
+          for (var _j = 0; _j < r; _j++) {
+            var _item2 = visibleItems[_i9 * r + _j];
+            if (!_item2) {
+              break;
+            }
+            _item2.x = curHPos;
+            _item2.y = curVPos;
+
+            curVPos += rowHeight[_j] + this.spacing;
+          }
+          curHPos += colWidth[_i9] + this.spacing;
+          curVPos = 0;
+        }
+      }
+
+      // Set implicit size
+      var gridWidth = -this.spacing;
+      var gridHeight = -this.spacing;
+      for (var _i10 in colWidth) {
+        gridWidth += colWidth[_i10] + this.spacing;
+      }
+      for (var _i11 in rowHeight) {
+        gridHeight += rowHeight[_i11] + this.spacing;
+      }
+      this.implicitWidth = gridWidth;
+      this.implicitHeight = gridHeight;
+    }
+  }, {
+    key: "$getVisibleItems",
+    value: function $getVisibleItems() {
+      return this.children.filter(function (child) {
+        return child.visible && child.width && child.height;
+      });
+    }
+  }, {
+    key: "$calculateSize",
+    value: function $calculateSize(length) {
+      var cols = void 0;
+      var rows = void 0;
+      if (!this.columns && !this.rows) {
+        cols = 4;
+        rows = Math.ceil(length / cols);
+      } else if (!this.columns) {
+        rows = this.rows;
+        cols = Math.ceil(length / rows);
+      } else {
+        cols = this.columns;
+        rows = Math.ceil(length / cols);
+      }
+      return [cols, rows];
+    }
+  }, {
+    key: "$calculateGrid",
+    value: function $calculateGrid(visibleItems, cols, rows) {
+      var colWidth = [];
+      var rowHeight = [];
+
+      if (this.flow === 0) {
+        for (var i = 0; i < rows; i++) {
+          for (var j = 0; j < cols; j++) {
+            var _item3 = visibleItems[i * cols + j];
+            if (!_item3) {
+              break;
+            }
+            if (!colWidth[j] || _item3.width > colWidth[j]) {
+              colWidth[j] = _item3.width;
+            }
+            if (!rowHeight[i] || _item3.height > rowHeight[i]) {
+              rowHeight[i] = _item3.height;
+            }
+          }
+        }
+      } else {
+        for (var _i12 = 0; _i12 < cols; _i12++) {
+          for (var _j2 = 0; _j2 < rows; _j2++) {
+            var _item4 = visibleItems[_i12 * rows + _j2];
+            if (!_item4) {
+              break;
+            }
+            if (!rowHeight[_j2] || _item4.height > rowHeight[_j2]) {
+              rowHeight[_j2] = _item4.height;
+            }
+            if (!colWidth[_i12] || _item4.width > colWidth[_i12]) {
+              colWidth[_i12] = _item4.width;
+            }
+          }
+        }
+      }
+
+      return [colWidth, rowHeight];
+    }
+  }]);
+
+  return QtQuick_Grid;
+}(QtQuick_Positioner);
+
+QtQuick_Grid.enums = {
+  Grid: { LeftToRight: 0, TopToBottom: 1 }
+};
+QtQuick_Grid.properties = {
+  columns: "int",
+  rows: "int",
+  flow: "enum",
+  layoutDirection: "enum"
+};
+
+QmlWeb.registerQmlType(QtQuick_Grid);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_PropertyAnimation = function (_QtQuick_Animation4) {
+  _inherits(QtQuick_PropertyAnimation, _QtQuick_Animation4);
+
+  function QtQuick_PropertyAnimation(meta) {
+    _classCallCheck(this, QtQuick_PropertyAnimation);
+
+    var _this116 = _possibleConstructorReturn(this, (QtQuick_PropertyAnimation.__proto__ || Object.getPrototypeOf(QtQuick_PropertyAnimation)).call(this, meta));
+
+    _this116.easing = new QmlWeb.QObject(_this116);
+    QmlWeb.createProperties(_this116.easing, {
+      type: { type: "enum", initialValue: _this116.Easing.Linear },
+      amplitude: { type: "real", initialValue: 1 },
+      overshoot: { type: "real", initialValue: 1.70158 },
+      period: { type: "real", initialValue: 0.3 },
+      bezierCurve: "list"
+    });
+
+    _this116.easing.$valueForProgress = function (t) {
       return QmlWeb.$ease(this.type, this.period, this.amplitude, this.overshoot, t);
     };
 
-    this.$props = [];
-    this.$targets = [];
-    this.$actions = [];
+    _this116.$props = [];
+    _this116.$targets = [];
+    _this116.$actions = [];
 
-    this.targetChanged.connect(this, this.$redoTargets);
-    this.targetsChanged.connect(this, this.$redoTargets);
-    this.propertyChanged.connect(this, this.$redoProperties);
-    this.propertiesChanged.connect(this, this.$redoProperties);
+    _this116.targetChanged.connect(_this116, _this116.$redoTargets);
+    _this116.targetsChanged.connect(_this116, _this116.$redoTargets);
+    _this116.propertyChanged.connect(_this116, _this116.$redoProperties);
+    _this116.propertiesChanged.connect(_this116, _this116.$redoProperties);
 
     if (meta.object.$on !== undefined) {
-      this.property = meta.object.$on;
-      this.target = this.$parent;
+      _this116.property = meta.object.$on;
+      _this116.target = _this116.$parent;
+      _this116.running = true;
     }
+    return _this116;
   }
 
-  _createClass(_class40, [{
+  _createClass(QtQuick_PropertyAnimation, [{
     key: "$redoActions",
     value: function $redoActions() {
       this.$actions = [];
@@ -7580,87 +12012,324 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class40;
-}());
+  return QtQuick_PropertyAnimation;
+}(QtQuick_Animation);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "PropertyChanges",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    target: "QtObject",
-    explicit: "bool",
-    restoreEntryValues: { type: "bool", initialValue: true }
+QtQuick_PropertyAnimation.properties = {
+  duration: { type: "int", initialValue: 250 },
+  from: "real",
+  to: "real",
+  properties: "string",
+  property: "string",
+  target: "QtObject",
+  targets: "list"
+};
+
+QmlWeb.registerQmlType(QtQuick_PropertyAnimation);
+
+var EMPTY_ANIMATION_COLOR = new QmlWeb.QColor();
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_ColorAnimation = function (_QtQuick_PropertyAnim) {
+  _inherits(QtQuick_ColorAnimation, _QtQuick_PropertyAnim);
+
+  function QtQuick_ColorAnimation(meta) {
+    _classCallCheck(this, QtQuick_ColorAnimation);
+
+    var _this117 = _possibleConstructorReturn(this, (QtQuick_ColorAnimation.__proto__ || Object.getPrototypeOf(QtQuick_ColorAnimation)).call(this, meta));
+
+    _this117.$at = 0;
+    _this117.$loop = 0;
+    QmlWeb.engine.$addTicker(function () {
+      return _this117.$ticker.apply(_this117, arguments);
+    });
+    _this117.runningChanged.connect(_this117, _this117.$onRunningChanged);
+    return _this117;
   }
-}, function () {
-  function _class41(meta) {
-    _classCallCheck(this, _class41);
 
-    QmlWeb.callSuper(this, meta);
+  _createClass(QtQuick_ColorAnimation, [{
+    key: "$redoActions",
+    value: function $redoActions() {
+      this.$actions = [];
+      for (var i = 0; i < this.$targets.length; i++) {
+        for (var j in this.$props) {
+          var target = this.$targets[i];
+          var _property2 = this.$props[j];
+          var from = this.from || target[_property2];
+          var to = this.to;
+          // Animations always take time in SequentialAnimation
+          // , regardless of the value from and to
+          var _action3 = {
+            target: target,
+            property: _property2,
+            from: from,
+            to: to
+          };
+          this.$actions.push(_action3);
+        }
+      }
+      this.$startLoop();
+    }
+  }, {
+    key: "$startLoop",
+    value: function $startLoop() {
+      for (var i in this.$actions) {
+        var _action4 = this.$actions[i];
+        var from = _action4.from || _action4.target[_action4.property] || EMPTY_ANIMATION_COLOR;
+        var to = _action4.to || _action4.target[_action4.property] || EMPTY_ANIMATION_COLOR;
 
-    this.$actions = [];
+        _action4.from = new QmlWeb.QColor(from);
+        _action4.to = new QmlWeb.QColor(to);
+        _action4.cur_color = new QmlWeb.QColor(_action4.from);
+      }
+      this.$at = 0;
+    }
+  }, {
+    key: "$ticker",
+    value: function $ticker(now, elapsed) {
+      if (!this.running && this.$loop !== -1 || this.paused) {
+        // $loop === -1 is a marker to just finish this run
+        return;
+      }
+      if (this.$at === 0 && this.$loop === 0 && !this.$actions.length) {
+        this.$redoActions();
+      }
+      this.$at += elapsed / this.duration;
+      if (this.$at >= 1) {
+        this.complete();
+        return;
+      }
+      for (var i in this.$actions) {
+        var _action5 = this.$actions[i];
+        var progress = this.easing.$valueForProgress(this.$at);
+        var _property3 = _action5.target.$properties[_action5.property];
+        var cur_color = _action5.cur_color,
+            from = _action5.from,
+            to = _action5.to;
+
+
+        cur_color.$r = from.$r + (to.$r - from.$r) * progress;
+        cur_color.$g = from.$g + (to.$g - from.$g) * progress;
+        cur_color.$b = from.$b + (to.$b - from.$b) * progress;
+        cur_color.$a = from.$a + (to.$a - from.$a) * progress;
+
+        _property3.set(cur_color, QmlWeb.QMLProperty.ReasonAnimation);
+      }
+    }
+  }, {
+    key: "$onRunningChanged",
+    value: function $onRunningChanged(newVal) {
+      if (newVal) {
+        this.$startLoop();
+        this.paused = false;
+      } else if (this.alwaysRunToEnd && this.$at < 1) {
+        this.$loop = -1; // -1 is used as a marker to stop
+      } else {
+        this.$loop = 0;
+        this.$actions = [];
+      }
+    }
+  }, {
+    key: "complete",
+    value: function complete() {
+      for (var i in this.$actions) {
+        var _action6 = this.$actions[i];
+        var _property4 = _action6.target.$properties[_action6.property];
+        var to_color = _action6.to;
+        if (to_color) {
+          _property4.set(to_color, QmlWeb.QMLProperty.ReasonAnimation);
+        }
+      }
+      this.$loop++;
+      if (this.$loop === this.loops) {
+        this.running = false;
+        this.$Signals.finished();
+      } else if (!this.running) {
+        this.$actions = [];
+      } else {
+        this.$startLoop(this);
+      }
+    }
+  }]);
+
+  return QtQuick_ColorAnimation;
+}(QtQuick_PropertyAnimation);
+
+QtQuick_ColorAnimation.properties = {
+  from: { type: "variant", initialValue: null },
+  to: { type: "variant", initialValue: null }
+};
+
+QmlWeb.registerQmlType(QtQuick_ColorAnimation);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_NumberAnimation = function (_QtQuick_PropertyAnim2) {
+  _inherits(QtQuick_NumberAnimation, _QtQuick_PropertyAnim2);
+
+  function QtQuick_NumberAnimation(meta) {
+    _classCallCheck(this, QtQuick_NumberAnimation);
+
+    var _this118 = _possibleConstructorReturn(this, (QtQuick_NumberAnimation.__proto__ || Object.getPrototypeOf(QtQuick_NumberAnimation)).call(this, meta));
+
+    _this118.$at = 0;
+    _this118.$loop = 0;
+
+    QmlWeb.engine.$addTicker(function () {
+      return _this118.$ticker.apply(_this118, arguments);
+    });
+    _this118.runningChanged.connect(_this118, _this118.$onRunningChanged);
+    return _this118;
   }
 
-  _createClass(_class41, [{
+  _createClass(QtQuick_NumberAnimation, [{
+    key: "$startLoop",
+    value: function $startLoop() {
+      for (var i in this.$actions) {
+        var _action7 = this.$actions[i];
+        _action7.from = _action7.from !== undefined ? _action7.from : _action7.target[_action7.property];
+      }
+      this.$at = 0;
+    }
+  }, {
+    key: "$ticker",
+    value: function $ticker(now, elapsed) {
+      if (!this.running && this.$loop !== -1 || this.paused) {
+        // $loop === -1 is a marker to just finish this run
+        return;
+      }
+      if (this.$at === 0 && this.$loop === 0 && !this.$actions.length) {
+        this.$redoActions();
+      }
+      this.$at += elapsed / this.duration;
+      if (this.$at >= 1) {
+        this.complete();
+        return;
+      }
+      for (var i in this.$actions) {
+        var _action8 = this.$actions[i];
+        var value = _action8.from + (_action8.to - _action8.from) * this.easing.$valueForProgress(this.$at);
+        var _property5 = _action8.target.$properties[_action8.property];
+        _property5.set(value, QmlWeb.QMLProperty.ReasonAnimation);
+      }
+    }
+  }, {
+    key: "$onRunningChanged",
+    value: function $onRunningChanged(newVal) {
+      if (newVal) {
+        this.$startLoop();
+        this.paused = false;
+      } else if (this.alwaysRunToEnd && this.$at < 1) {
+        this.$loop = -1; // -1 is used as a marker to stop
+      } else {
+        this.$loop = 0;
+        this.$actions = [];
+      }
+    }
+  }, {
+    key: "complete",
+    value: function complete() {
+      for (var i in this.$actions) {
+        var _action9 = this.$actions[i];
+        var _property6 = _action9.target.$properties[_action9.property];
+        _property6.set(_action9.to, QmlWeb.QMLProperty.ReasonAnimation);
+      }
+      this.$loop++;
+      if (this.$loop === this.loops) {
+        this.running = false;
+        this.$Signals.finished();
+      } else if (!this.running) {
+        this.$actions = [];
+      } else {
+        this.$startLoop(this);
+      }
+    }
+  }]);
+
+  return QtQuick_NumberAnimation;
+}(QtQuick_PropertyAnimation);
+
+QmlWeb.registerQmlType(QtQuick_NumberAnimation);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_PropertyChanges = function (_QtQml_QtObject22) {
+  _inherits(QtQuick_PropertyChanges, _QtQml_QtObject22);
+
+  function QtQuick_PropertyChanges(meta) {
+    _classCallCheck(this, QtQuick_PropertyChanges);
+
+    var _this119 = _possibleConstructorReturn(this, (QtQuick_PropertyChanges.__proto__ || Object.getPrototypeOf(QtQuick_PropertyChanges)).call(this, meta));
+
+    _this119.$actions = [];
+    return _this119;
+  }
+
+  _createClass(QtQuick_PropertyChanges, [{
     key: "$setCustomData",
     value: function $setCustomData(property, value) {
       this.$actions.push({ property: property, value: value });
     }
   }]);
 
-  return _class41;
-}());
+  return QtQuick_PropertyChanges;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Rectangle",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    color: { type: "color", initialValue: "white" },
-    radius: "real"
-  }
-}, function () {
-  function _class42(meta) {
-    _classCallCheck(this, _class42);
+QtQuick_PropertyChanges.properties = {
+  target: "QtObject",
+  explicit: "bool",
+  restoreEntryValues: { type: "bool", initialValue: true }
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_PropertyChanges);
 
-    var createProperty = QmlWeb.createProperty;
-    this.border = new QmlWeb.QObject(this);
-    createProperty("color", this.border, "color", { initialValue: "black" });
-    createProperty("int", this.border, "width", { initialValue: 1 });
-    this.$borderActive = false;
+// eslint-disable-next-line no-undef
 
-    var bg = this.impl = document.createElement("div");
+var QtQuick_Rectangle = function (_QtQuick_Item27) {
+  _inherits(QtQuick_Rectangle, _QtQuick_Item27);
+
+  function QtQuick_Rectangle(meta) {
+    _classCallCheck(this, QtQuick_Rectangle);
+
+    var _this120 = _possibleConstructorReturn(this, (QtQuick_Rectangle.__proto__ || Object.getPrototypeOf(QtQuick_Rectangle)).call(this, meta));
+
+    _this120.border = new QmlWeb.QObject(_this120);
+    QmlWeb.createProperties(_this120.border, {
+      color: { type: "color", initialValue: "black" },
+      width: { type: "int", initialValue: 1 }
+    });
+    _this120.$borderActive = false;
+
+    var bg = _this120.impl = document.createElement("div");
     bg.style.pointerEvents = "none";
     bg.style.position = "absolute";
     bg.style.left = bg.style.right = bg.style.top = bg.style.bottom = "0px";
     bg.style.borderWidth = "0px";
     bg.style.borderStyle = "solid";
-    bg.style.borderColor = "black";
-    bg.style.backgroundColor = "white";
-    this.dom.appendChild(bg);
+    bg.style.borderColor = _this120.border.color.$css;
+    bg.style.backgroundColor = _this120.color.$css;
+    _this120.dom.appendChild(bg);
 
-    this.colorChanged.connect(this, this.$onColorChanged);
-    this.radiusChanged.connect(this, this.$onRadiusChanged);
-    this.border.colorChanged.connect(this, this.border$onColorChanged);
-    this.border.widthChanged.connect(this, this.border$onWidthChanged);
-    this.widthChanged.connect(this, this.$updateBorder);
-    this.heightChanged.connect(this, this.$updateBorder);
+    _this120.colorChanged.connect(_this120, _this120.$onColorChanged);
+    _this120.radiusChanged.connect(_this120, _this120.$onRadiusChanged);
+    _this120.border.colorChanged.connect(_this120, _this120.border$onColorChanged);
+    _this120.border.widthChanged.connect(_this120, _this120.border$onWidthChanged);
+    _this120.widthChanged.connect(_this120, _this120.$updateBorder);
+    _this120.heightChanged.connect(_this120, _this120.$updateBorder);
+    return _this120;
   }
 
-  _createClass(_class42, [{
+  _createClass(QtQuick_Rectangle, [{
     key: "$onColorChanged",
     value: function $onColorChanged(newVal) {
-      this.impl.style.backgroundColor = new QmlWeb.QColor(newVal);
+      this.impl.style.backgroundColor = newVal.$css;
     }
   }, {
     key: "border$onColorChanged",
     value: function border$onColorChanged(newVal) {
       this.$borderActive = true;
-      this.impl.style.borderColor = new QmlWeb.QColor(newVal);
+      this.impl.style.borderColor = newVal.$css;
       this.$updateBorder();
     }
   }, {
@@ -7689,68 +12358,69 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class42;
-}());
+  return QtQuick_Rectangle;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "RegExpValidator",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    regExp: "var"
+QtQuick_Rectangle.properties = {
+  color: { type: "color", initialValue: "white" },
+  radius: "real",
+  gradient: "gradient"
+};
+
+QmlWeb.registerQmlType(QtQuick_Rectangle);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_RegExpValidator = function (_QtQml_QValidator3) {
+  _inherits(QtQuick_RegExpValidator, _QtQml_QValidator3);
+
+  function QtQuick_RegExpValidator() {
+    _classCallCheck(this, QtQuick_RegExpValidator);
+
+    return _possibleConstructorReturn(this, (QtQuick_RegExpValidator.__proto__ || Object.getPrototypeOf(QtQuick_RegExpValidator)).apply(this, arguments));
   }
-}, function () {
-  function _class43(meta) {
-    _classCallCheck(this, _class43);
 
-    QmlWeb.callSuper(this, meta);
-  }
-
-  _createClass(_class43, [{
+  _createClass(QtQuick_RegExpValidator, [{
     key: "validate",
     value: function validate(string) {
       if (!this.regExp) return true;
-      return this.regExp.test(string);
+      return this.regExp.test(string) ? this.QValidator.Acceptable : this.QValidator.Invalid;
     }
   }]);
 
-  return _class43;
-}());
+  return QtQuick_RegExpValidator;
+}(QtQml_QValidator);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Repeater",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    delegate: "Component",
-    model: { type: "variant", initialValue: 0 },
-    count: "int"
-  },
-  signals: {
-    _childrenInserted: []
-  },
-  defaultProperty: "delegate"
-}, function () {
-  function _class44(meta) {
-    _classCallCheck(this, _class44);
+QtQuick_RegExpValidator.properties = {
+  regExp: "var"
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_RegExpValidator);
 
-    this.parent = meta.parent;
+// eslint-disable-next-line no-undef
+
+var QtQuick_Repeater = function (_QtQuick_Item28) {
+  _inherits(QtQuick_Repeater, _QtQuick_Item28);
+
+  function QtQuick_Repeater(meta) {
+    _classCallCheck(this, QtQuick_Repeater);
+
+    var _this122 = _possibleConstructorReturn(this, (QtQuick_Repeater.__proto__ || Object.getPrototypeOf(QtQuick_Repeater)).call(this, meta));
+
+    _this122.parent = meta.parent;
     // TODO: some (all ?) of the components including Repeater needs to know own
     // parent at creation time. Please consider this major change.
 
-    this.$completed = false;
-    this.$items = []; // List of created items
+    _this122.$completed = false;
+    _this122.$items = []; // List of created items
 
-    this.modelChanged.connect(this, this.$onModelChanged);
-    this.delegateChanged.connect(this, this.$onDelegateChanged);
-    this.parentChanged.connect(this, this.$onParentChanged);
+    _this122.modelChanged.connect(_this122, _this122.$onModelChanged);
+    _this122.delegateChanged.connect(_this122, _this122.$onDelegateChanged);
+    _this122.parentChanged.connect(_this122, _this122.$onParentChanged);
+    return _this122;
   }
 
-  _createClass(_class44, [{
+  _createClass(QtQuick_Repeater, [{
     key: "container",
     value: function container() {
       return this.parent;
@@ -7829,10 +12499,15 @@ QmlWeb.registerQmlType({
       var model = this.$getModel();
       var roleNames = roles || model.roleNames;
       for (var index = startIndex; index <= endIndex; index++) {
-        var _item3 = this.$items[index];
+        var _item5 = this.$items[index];
+        var modelData = _item5.$properties.model;
         for (var i in roleNames) {
-          _item3.$properties[roleNames[i]].set(model.data(index, roleNames[i]), QmlWeb.QMLProperty.ReasonInit, _item3, this.model.$context);
+          var roleName = roleNames[i];
+          var roleData = model.data(index, roleName);
+          _item5.$properties[roleName].set(roleData, QmlWeb.QMLProperty.ReasonInit, _item5, this.model.$context);
+          modelData[roleName] = roleData;
         }
+        _item5.$properties.model.set(modelData, QmlWeb.QMLProperty.ReasonInit, _item5, this.model.$context);
       }
     }
   }, {
@@ -7849,8 +12524,8 @@ QmlWeb.registerQmlType({
         this.$items.splice(destinationIndex + i, 0, vals[i]);
       }
       var smallestChangedIndex = sourceStartIndex < destinationIndex ? sourceStartIndex : destinationIndex;
-      for (var _i11 = smallestChangedIndex; _i11 < this.$items.length; _i11++) {
-        this.$items[_i11].index = _i11;
+      for (var _i13 = smallestChangedIndex; _i13 < this.$items.length; _i13++) {
+        this.$items[_i13].index = _i13;
       }
     }
   }, {
@@ -7883,9 +12558,6 @@ QmlWeb.registerQmlType({
         var newItem = this.delegate.$createObject(this.parent);
         createProperty("int", newItem, "index", { initialValue: index });
 
-        // To properly import JavaScript in the context of a component
-        this.delegate.finalizeImports();
-
         if (typeof model === "number" || model instanceof Array) {
           if (typeof newItem.$properties.modelData === "undefined") {
             createProperty("variant", newItem, "modelData");
@@ -7893,13 +12565,22 @@ QmlWeb.registerQmlType({
           var value = model instanceof Array ? model[index] : typeof model === "number" ? index : "undefined";
           newItem.$properties.modelData.set(value, QmlWeb.QMLProperty.ReasonInit, newItem, model.$context);
         } else {
+          // QML exposes a "model" property in the scope that contains all role
+          // data.
+          var modelData = {};
           for (var i = 0; i < model.roleNames.length; i++) {
             var roleName = model.roleNames[i];
             if (typeof newItem.$properties[roleName] === "undefined") {
               createProperty("variant", newItem, roleName);
             }
-            newItem.$properties[roleName].set(model.data(index, roleName), QmlWeb.QMLProperty.ReasonInit, newItem, this.model.$context);
+            var roleData = model.data(index, roleName);
+            modelData[roleName] = roleData;
+            newItem.$properties[roleName].set(roleData, QmlWeb.QMLProperty.ReasonInit, newItem, this.model.$context);
           }
+          if (typeof newItem.$properties.model === "undefined") {
+            createProperty("variant", newItem, "model");
+          }
+          newItem.$properties.model.set(modelData, QmlWeb.QMLProperty.ReasonInit, newItem, this.model.$context);
         }
 
         this.$items.splice(index, 0, newItem);
@@ -7927,8 +12608,8 @@ QmlWeb.registerQmlType({
         this.container().childrenChanged();
       }
 
-      for (var _i12 = endIndex; _i12 < this.$items.length; _i12++) {
-        this.$items[_i12].index = _i12;
+      for (var _i14 = endIndex; _i14 < this.$items.length; _i14++) {
+        this.$items[_i14].index = _i14;
       }
     }
   }, {
@@ -7951,44 +12632,114 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class44;
-}());
+  return QtQuick_Repeater;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Rotation",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    angle: "real"
-  }
-}, function () {
-  function _class45(meta) {
-    _classCallCheck(this, _class45);
+QtQuick_Repeater.properties = {
+  delegate: "Component",
+  model: { type: "variant", initialValue: 0 },
+  count: "int"
+};
+QtQuick_Repeater.signals = {
+  _childrenInserted: []
+};
+QtQuick_Repeater.defaultProperty = "delegate";
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_Repeater);
 
-    var createProperty = QmlWeb.createProperty;
+// eslint-disable-next-line no-undef
 
-    this.axis = new QmlWeb.QObject(this);
-    createProperty("real", this.axis, "x");
-    createProperty("real", this.axis, "y");
-    createProperty("real", this.axis, "z", { initialValue: 1 });
+var QtQuick_ListView = function (_QtQuick_Repeater) {
+  _inherits(QtQuick_ListView, _QtQuick_Repeater);
 
-    this.origin = new QmlWeb.QObject(this);
-    createProperty("real", this.origin, "x");
-    createProperty("real", this.origin, "y");
+  function QtQuick_ListView(meta) {
+    _classCallCheck(this, QtQuick_ListView);
 
-    this.angleChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.axis.xChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.axis.yChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.axis.zChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.origin.xChanged.connect(this, this.$updateOrigin);
-    this.origin.yChanged.connect(this, this.$updateOrigin);
-    this.$parent.$updateTransform();
+    var _this123 = _possibleConstructorReturn(this, (QtQuick_ListView.__proto__ || Object.getPrototypeOf(QtQuick_ListView)).call(this, meta));
+
+    _this123.modelChanged.connect(_this123, _this123.$styleChanged);
+    _this123.delegateChanged.connect(_this123, _this123.$styleChanged);
+    _this123.orientationChanged.connect(_this123, _this123.$styleChanged);
+    _this123.spacingChanged.connect(_this123, _this123.$styleChanged);
+    _this123._childrenInserted.connect(_this123, _this123.$applyStyleOnItem);
+    return _this123;
   }
 
-  _createClass(_class45, [{
+  _createClass(QtQuick_ListView, [{
+    key: "container",
+    value: function container() {
+      return this;
+    }
+  }, {
+    key: "$applyStyleOnItem",
+    value: function $applyStyleOnItem($item) {
+      var Qt = QmlWeb.Qt;
+      $item.dom.style.position = "initial";
+      if (this.orientation === Qt.Horizontal) {
+        $item.dom.style.display = "inline-block";
+        if ($item !== this.$items[0]) {
+          $item.dom.style["margin-left"] = this.spacing + "px";
+        }
+      } else {
+        $item.dom.style.display = "block";
+        if ($item !== this.$items[0]) {
+          $item.dom.style["margin-top"] = this.spacing + "px";
+        }
+      }
+    }
+  }, {
+    key: "$styleChanged",
+    value: function $styleChanged() {
+      for (var i = 0; i < this.$items.length; ++i) {
+        this.$applyStyleOnItem(this.$items[i]);
+      }
+    }
+  }]);
+
+  return QtQuick_ListView;
+}(QtQuick_Repeater);
+
+QtQuick_ListView.properties = {
+  orientation: "enum",
+  spacing: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_ListView);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Rotation = function (_QtQml_QtObject23) {
+  _inherits(QtQuick_Rotation, _QtQml_QtObject23);
+
+  function QtQuick_Rotation(meta) {
+    _classCallCheck(this, QtQuick_Rotation);
+
+    var _this124 = _possibleConstructorReturn(this, (QtQuick_Rotation.__proto__ || Object.getPrototypeOf(QtQuick_Rotation)).call(this, meta));
+
+    _this124.axis = new QmlWeb.QObject(_this124);
+    QmlWeb.createProperties(_this124.axis, {
+      x: "real",
+      y: "real",
+      z: { type: "real", initialValue: 1 }
+    });
+
+    _this124.origin = new QmlWeb.QObject(_this124);
+    QmlWeb.createProperties(_this124.origin, {
+      x: "real",
+      y: "real"
+    });
+
+    _this124.angleChanged.connect(_this124.$parent, _this124.$parent.$updateTransform);
+    _this124.axis.xChanged.connect(_this124.$parent, _this124.$parent.$updateTransform);
+    _this124.axis.yChanged.connect(_this124.$parent, _this124.$parent.$updateTransform);
+    _this124.axis.zChanged.connect(_this124.$parent, _this124.$parent.$updateTransform);
+    _this124.origin.xChanged.connect(_this124, _this124.$updateOrigin);
+    _this124.origin.yChanged.connect(_this124, _this124.$updateOrigin);
+    _this124.$parent.$updateTransform();
+    return _this124;
+  }
+
+  _createClass(QtQuick_Rotation, [{
     key: "$updateOrigin",
     value: function $updateOrigin() {
       var style = this.$parent.dom.style;
@@ -7997,31 +12748,52 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class45;
-}());
+  return QtQuick_Rotation;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Row",
-  versions: /.*/,
-  baseClass: "Positioner",
-  properties: {
-    layoutDirection: "enum"
+QtQuick_Rotation.properties = {
+  angle: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Rotation);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_RotationAnimator = function (_QtQuick_Animator2) {
+  _inherits(QtQuick_RotationAnimator, _QtQuick_Animator2);
+
+  function QtQuick_RotationAnimator() {
+    _classCallCheck(this, QtQuick_RotationAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_RotationAnimator.__proto__ || Object.getPrototypeOf(QtQuick_RotationAnimator)).apply(this, arguments));
   }
-}, function () {
-  function _class46(meta) {
-    _classCallCheck(this, _class46);
 
-    QmlWeb.callSuper(this, meta);
+  return QtQuick_RotationAnimator;
+}(QtQuick_Animator);
 
-    this.layoutDirectionChanged.connect(this, this.layoutChildren);
-    this.layoutChildren();
+QtQuick_RotationAnimator.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_RotationAnimator);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Row = function (_QtQuick_Positioner4) {
+  _inherits(QtQuick_Row, _QtQuick_Positioner4);
+
+  function QtQuick_Row(meta) {
+    _classCallCheck(this, QtQuick_Row);
+
+    var _this126 = _possibleConstructorReturn(this, (QtQuick_Row.__proto__ || Object.getPrototypeOf(QtQuick_Row)).call(this, meta));
+
+    _this126.layoutDirectionChanged.connect(_this126, _this126.layoutChildren);
+    _this126.layoutChildren();
+    return _this126;
   }
 
-  _createClass(_class46, [{
+  _createClass(QtQuick_Row, [{
     key: "layoutChildren",
     value: function layoutChildren() {
-      var curPos = 0;
+      var curPos = this.padding;
       var maxHeight = 0;
       // When layoutDirection is RightToLeft we need oposite order
       var i = this.layoutDirection === 1 ? this.children.length - 1 : 0;
@@ -8035,48 +12807,53 @@ QmlWeb.registerQmlType({
         maxHeight = child.height > maxHeight ? child.height : maxHeight;
 
         child.x = curPos;
+        if (this.padding > 0) child.y = this.padding;
+
         curPos += child.width + this.spacing;
       }
-      this.implicitHeight = maxHeight;
+      this.implicitHeight = maxHeight + this.padding * 2;
       // We want no spacing at the right side
-      this.implicitWidth = curPos - this.spacing;
+      this.implicitWidth = curPos - this.spacing + this.padding;
     }
   }]);
 
-  return _class46;
-}());
+  return QtQuick_Row;
+}(QtQuick_Positioner);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Scale",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    xScale: "real",
-    yScale: "real"
-  }
-}, function () {
-  function _class47(meta) {
-    _classCallCheck(this, _class47);
+QtQuick_Row.properties = {
+  layoutDirection: "enum"
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_Row);
 
-    var createProperty = QmlWeb.createProperty;
-    this.origin = new QmlWeb.QObject(this);
-    createProperty("real", this.origin, "x");
-    createProperty("real", this.origin, "y");
+// eslint-disable-next-line no-undef
 
-    this.xScaleChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.yScaleChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.origin.xChanged.connect(this, this.$updateOrigin);
-    this.origin.yChanged.connect(this, this.$updateOrigin);
+var QtQuick_Scale = function (_QtQml_QtObject24) {
+  _inherits(QtQuick_Scale, _QtQml_QtObject24);
+
+  function QtQuick_Scale(meta) {
+    _classCallCheck(this, QtQuick_Scale);
+
+    var _this127 = _possibleConstructorReturn(this, (QtQuick_Scale.__proto__ || Object.getPrototypeOf(QtQuick_Scale)).call(this, meta));
+
+    _this127.origin = new QmlWeb.QObject(_this127);
+    QmlWeb.createProperties(_this127.origin, {
+      x: "real",
+      y: "real"
+    });
+
+    _this127.xScaleChanged.connect(_this127.$parent, _this127.$parent.$updateTransform);
+    _this127.yScaleChanged.connect(_this127.$parent, _this127.$parent.$updateTransform);
+    _this127.origin.xChanged.connect(_this127, _this127.$updateOrigin);
+    _this127.origin.yChanged.connect(_this127, _this127.$updateOrigin);
 
     /* QML default origin is top-left, while CSS default origin is centre, so
      * $updateOrigin must be called to set the initial transformOrigin. */
-    this.$updateOrigin();
+    _this127.$updateOrigin();
+    return _this127;
   }
 
-  _createClass(_class47, [{
+  _createClass(QtQuick_Scale, [{
     key: "$updateOrigin",
     value: function $updateOrigin() {
       var style = this.$parent.dom.style;
@@ -8085,39 +12862,60 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class47;
-}());
+  return QtQuick_Scale;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "SequentialAnimation",
-  versions: /.*/,
-  baseClass: "Animation",
-  properties: {
-    animations: "list"
-  },
-  defaultProperty: "animations"
-}, function () {
-  function _class48(meta) {
-    var _this32 = this;
+QtQuick_Scale.properties = {
+  xScale: { type: "real", initialValue: 1 },
+  yScale: { type: "real", initialValue: 1 }
+};
 
-    _classCallCheck(this, _class48);
+QmlWeb.registerQmlType(QtQuick_Scale);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    this.animationsChanged.connect(this, this.$onAnimatonsChanged);
+var QtQuick_ScaleAnimator = function (_QtQuick_Animator3) {
+  _inherits(QtQuick_ScaleAnimator, _QtQuick_Animator3);
+
+  function QtQuick_ScaleAnimator() {
+    _classCallCheck(this, QtQuick_ScaleAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_ScaleAnimator.__proto__ || Object.getPrototypeOf(QtQuick_ScaleAnimator)).apply(this, arguments));
+  }
+
+  return QtQuick_ScaleAnimator;
+}(QtQuick_Animator);
+
+QtQuick_ScaleAnimator.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_ScaleAnimator);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_SequentialAnimation = function (_QtQuick_Animation5) {
+  _inherits(QtQuick_SequentialAnimation, _QtQuick_Animation5);
+
+  function QtQuick_SequentialAnimation(meta) {
+    _classCallCheck(this, QtQuick_SequentialAnimation);
+
+    var _this129 = _possibleConstructorReturn(this, (QtQuick_SequentialAnimation.__proto__ || Object.getPrototypeOf(QtQuick_SequentialAnimation)).call(this, meta));
+
+    _this129.animationsChanged.connect(_this129, _this129.$onAnimatonsChanged);
+    _this129.runningChanged.connect(_this129, _this129.$onRunningChanged);
+    _this129.pausedChanged.connect(_this129, _this129.$onPausedChanged);
 
     QmlWeb.engine.$registerStart(function () {
-      if (!_this32.running) return;
-      _this32.running = false; // toggled back by start();
-      _this32.start();
+      if (!_this129.running) return;
+      _this129.running = false; // toggled back by start();
+      _this129.start();
     });
     QmlWeb.engine.$registerStop(function () {
       return self.stop();
     });
+    return _this129;
   }
 
-  _createClass(_class48, [{
+  _createClass(QtQuick_SequentialAnimation, [{
     key: "$onAnimatonsChanged",
     value: function $onAnimatonsChanged() {
       var flags = QmlWeb.Signal.UniqueConnection;
@@ -8127,13 +12925,46 @@ QmlWeb.registerQmlType({
       }
     }
   }, {
+    key: "$onRunningChanged",
+    value: function $onRunningChanged(newVal) {
+      if (newVal) {
+        this.$curIndex = -1;
+        this.$passedLoops = 0; // Recount
+        this.$nextAnimation();
+      } else {
+        var anim = this.animations[this.$curIndex];
+        // Stop current animation
+        if (anim) {
+          this.animations[this.$curIndex].stop();
+        }
+      }
+    }
+  }, {
+    key: "$onPausedChanged",
+    value: function $onPausedChanged(newVal) {
+      if (!this.running) {
+        // TODO: use class extends Animation
+        // ,super.$onPausedChanged(newVal)
+        console.warn("setPaused() cannot be used when animation isn't running.");
+        return;
+      }
+      var anim = this.animations[this.$curIndex];
+      if (anim) {
+        if (newVal) {
+          anim.pause();
+        } else {
+          anim.resume();
+        }
+      }
+    }
+  }, {
     key: "$nextAnimation",
     value: function $nextAnimation(proceed) {
       if (this.running && !proceed) {
         this.$curIndex++;
         if (this.$curIndex < this.animations.length) {
           var anim = this.animations[this.$curIndex];
-          console.log("nextAnimation", this, this.$curIndex, anim);
+          // console.log("nextAnimation", this, this.$curIndex, anim);
           anim.start();
         } else {
           this.$passedLoops++;
@@ -8160,52 +12991,303 @@ QmlWeb.registerQmlType({
     value: function stop() {
       if (!this.running) return;
       this.running = false;
-      if (this.$curIndex < this.animations.length) {
-        this.animations[this.$curIndex].stop();
-      }
     }
   }, {
     key: "complete",
     value: function complete() {
       if (!this.running) return;
-      if (this.$curIndex < this.animations.length) {
-        // Stop current animation
-        this.animations[this.$curIndex].stop();
-      }
       this.running = false;
+      this.$Signals.finished();
     }
   }]);
 
-  return _class48;
-}());
+  return QtQuick_SequentialAnimation;
+}(QtQuick_Animation);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "State",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    name: "string",
-    changes: "list",
-    extend: "string",
-    when: "bool"
-  },
-  defaultProperty: "changes"
-}, function () {
-  function _class49(meta) {
-    _classCallCheck(this, _class49);
+QtQuick_SequentialAnimation.properties = {
+  animations: "list"
+};
+QtQuick_SequentialAnimation.defaultProperty = "animations";
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_SequentialAnimation);
 
-    this.$item = this.$parent;
+// eslint-disable-next-line no-undef
 
-    this.whenChanged.connect(this, this.$onWhenChanged);
+var QtQuick_ShaderEffect = function (_QtQuick_Item29) {
+  _inherits(QtQuick_ShaderEffect, _QtQuick_Item29);
+
+  function QtQuick_ShaderEffect() {
+    _classCallCheck(this, QtQuick_ShaderEffect);
+
+    return _possibleConstructorReturn(this, (QtQuick_ShaderEffect.__proto__ || Object.getPrototypeOf(QtQuick_ShaderEffect)).apply(this, arguments));
   }
 
-  _createClass(_class49, [{
+  return QtQuick_ShaderEffect;
+}(QtQuick_Item);
+
+QtQuick_ShaderEffect.enums = {
+  ShaderEffect: {
+    NoCulling: 0, BackFaceCulling: 1, FrontFaceCulling: 2,
+    Compiled: 0, Uncompiled: 1, Error: 2
+  }
+};
+QtQuick_ShaderEffect.properties = {
+  blending: { type: "bool", initialValue: true },
+  cullMode: "enum", // ShaderEffect.NoCulling
+  fragmentShader: "string",
+  log: "string",
+  mesh: "var",
+  status: { type: "enum", initialValue: 1 }, // ShaderEffect.Uncompiled
+  supportsAtlasTextures: "bool",
+  vertexShader: "string"
+};
+
+QmlWeb.registerQmlType(QtQuick_ShaderEffect);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_ShaderEffectSource = function (_QtQuick_Item30) {
+  _inherits(QtQuick_ShaderEffectSource, _QtQuick_Item30);
+
+  function QtQuick_ShaderEffectSource() {
+    _classCallCheck(this, QtQuick_ShaderEffectSource);
+
+    return _possibleConstructorReturn(this, (QtQuick_ShaderEffectSource.__proto__ || Object.getPrototypeOf(QtQuick_ShaderEffectSource)).apply(this, arguments));
+  }
+
+  _createClass(QtQuick_ShaderEffectSource, [{
+    key: "scheduleUpdate",
+
+
+    // TODO
+
+    value: function scheduleUpdate() {
+      // TODO
+    }
+  }]);
+
+  return QtQuick_ShaderEffectSource;
+}(QtQuick_Item);
+
+QtQuick_ShaderEffectSource.enums = {
+  ShaderEffectSource: {
+    Alpha: 0x6406, RGB: 0x6407, RGBA: 0x6408,
+    NoMirroring: 0, MirrorHorizontally: 1, MirrorVertically: 2,
+    ClampToEdge: 0, RepeatHorizontally: 1, RepeatVertically: 2, Repeat: 3
+  }
+};
+QtQuick_ShaderEffectSource.properties = {
+  format: { type: "enum", initialValue: 0x6408 }, // ShaderEffectSource.RGBA
+  hideSource: "bool",
+  live: { type: "bool", initialValue: true },
+  mipmap: "bool",
+  recursive: "bool",
+  sourceItem: "Item",
+  sourceRect: "rect",
+  textureMirroring: { type: "enum", initialValue: 2 }, // MirrorVertically
+  textureSize: "size",
+  wrapMode: "enum" // ShaderEffectSource.ClampToEdge
+};
+
+QmlWeb.registerQmlType(QtQuick_ShaderEffectSource);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Shortcut = function (_QtQml_QtObject25) {
+  _inherits(QtQuick_Shortcut, _QtQml_QtObject25);
+
+  function QtQuick_Shortcut(meta) {
+    _classCallCheck(this, QtQuick_Shortcut);
+
+    var _this132 = _possibleConstructorReturn(this, (QtQuick_Shortcut.__proto__ || Object.getPrototypeOf(QtQuick_Shortcut)).call(this, meta));
+
+    _this132.Keys.pressed.connect(_this132, _this132.Keys$onPressed);
+    _this132.sequencesChanged.connect(_this132, _this132.$onSequencesChanged);
+    _this132.sequencesChanged.connect(_this132, _this132.$updateText);
+    _this132.sequenceChanged.connect(_this132, _this132.$updateText);
+    _this132.$onSequencesChanged();
+    _this132.$updateText();
+    _this132.enabledChanged.connect(_this132, _this132.$onEnabledChanged);
+    _this132.$onEnabledChanged(_this132.enabled);
+    if (_this132.$parent) {
+      _this132.$parent.enabledChanged.connect(_this132, _this132.$onParentEnabledChanged);
+    }
+    return _this132;
+  }
+
+  _createClass(QtQuick_Shortcut, [{
+    key: "$delete",
+    value: function $delete() {
+      this.$stopListening();
+      _get(QtQuick_Shortcut.prototype.__proto__ || Object.getPrototypeOf(QtQuick_Shortcut.prototype), "$delete", this).call(this);
+    }
+  }, {
+    key: "$updateText",
+    value: function $updateText() {
+      if (this.sequence) {
+        this.nativeText = this.portableText = this.sequence.$text;
+      } else if (this.sequences && this.sequences.length > 0) {
+        this.nativeText = this.portableText = this.sequences[0].$text;
+      }
+    }
+  }, {
+    key: "Keys$onPressed",
+    value: function Keys$onPressed(event) {
+      if (this.sequences) {
+        var _iteratorNormalCompletion4 = true;
+        var _didIteratorError4 = false;
+        var _iteratorError4 = undefined;
+
+        try {
+          for (var _iterator4 = this.sequences[Symbol.iterator](), _step4; !(_iteratorNormalCompletion4 = (_step4 = _iterator4.next()).done); _iteratorNormalCompletion4 = true) {
+            var sequence = _step4.value;
+
+            if (sequence.$match(event)) {
+              event.accepted = true;
+              this.activated();
+              break;
+            }
+          }
+        } catch (err) {
+          _didIteratorError4 = true;
+          _iteratorError4 = err;
+        } finally {
+          try {
+            if (!_iteratorNormalCompletion4 && _iterator4.return) {
+              _iterator4.return();
+            }
+          } finally {
+            if (_didIteratorError4) {
+              throw _iteratorError4;
+            }
+          }
+        }
+      }
+      if (this.sequence) {
+        if (this.sequence.$match(event)) {
+          event.accepted = true;
+          this.activated();
+        }
+      }
+    }
+  }, {
+    key: "$isEnabled",
+    value: function $isEnabled() {
+      for (var _item6 = this; _item6; _item6 = _item6.$parent) {
+        if (!_item6.$enabled) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }, {
+    key: "$onParentEnabledChanged",
+    value: function $onParentEnabledChanged() {
+      this.$inheritingEnabledChange = true;
+      this.enabled = this.$isEnabled();
+      delete this.$inheritingEnabledChange;
+    }
+  }, {
+    key: "$onEnabledChanged",
+    value: function $onEnabledChanged(newVal) {
+      if (!this.$inheritingEnabledChange) {
+        this.$enabled = newVal;
+        if (this.$isEnabled() !== newVal) {
+          this.enabled = !newVal;
+          if (newVal) {
+            this.$listen();
+          } else {
+            this.$stopListening();
+          }
+        }
+      }
+    }
+  }, {
+    key: "$getWindow",
+    value: function $getWindow() {
+      var root = this;
+      while (root.$parent) {
+        root = root.$parent;
+      }
+      return root;
+    }
+  }, {
+    key: "$listen",
+    value: function $listen() {
+      var provider = this.$getWindow();
+      if (!provider.$shortcuts) {
+        provider.$shortcuts = [this];
+      } else {
+        provider.$shortcuts.push(this);
+      }
+    }
+  }, {
+    key: "$stopListening",
+    value: function $stopListening() {
+      var provider = this.$getWindow();
+      if (provider && provider.shortcuts && provider.$shortcuts.indexOf(this) >= 0) {
+        provider.$shortcuts = provider.$shortcuts.slice(provider.$shortcuts.slice(this, 1));
+      }
+    }
+  }, {
+    key: "$onSequencesChanged",
+    value: function $onSequencesChanged() {
+      if (this.$updatingSequences || !this.sequences) {
+        return;
+      }
+      try {
+        this.$updatingSequences = 1;
+        for (var i = 0; i < this.sequences.length; ++i) {
+          var sequence = this.sequences[i];
+          if ((typeof sequence === "undefined" ? "undefined" : _typeof(sequence)) !== "object") {
+            this.sequences[i] = new QmlWeb.QKeySequence(sequence);
+          }
+        }
+      } finally {
+        this.$updatingSequences = 0;
+      }
+    }
+  }]);
+
+  return QtQuick_Shortcut;
+}(QtQml_QtObject);
+
+QtQuick_Shortcut.properties = {
+  autoRepeat: "bool",
+  context: "enum",
+  enabled: "bool",
+  nativeText: "string",
+  portableText: "string",
+  sequence: "keysequence",
+  sequences: "var"
+};
+QtQuick_Shortcut.signals = {
+  activated: [],
+  activatedAmbiguously: []
+};
+
+QmlWeb.registerQmlType(QtQuick_Shortcut);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_State = function (_QtQml_QtObject26) {
+  _inherits(QtQuick_State, _QtQml_QtObject26);
+
+  function QtQuick_State(meta) {
+    _classCallCheck(this, QtQuick_State);
+
+    var _this133 = _possibleConstructorReturn(this, (QtQuick_State.__proto__ || Object.getPrototypeOf(QtQuick_State)).call(this, meta));
+
+    _this133.$item = _this133.$parent;
+
+    _this133.whenChanged.connect(_this133, _this133.$onWhenChanged);
+    return _this133;
+  }
+
+  _createClass(QtQuick_State, [{
     key: "$getAllChanges",
     value: function $getAllChanges() {
-      var _this33 = this;
+      var _this134 = this;
 
       if (this.extend) {
         /* ECMAScript 2015. TODO: polyfill Array?
@@ -8213,7 +13295,7 @@ QmlWeb.registerQmlType({
         */
         var states = this.$item.states;
         var base = states.filter(function (state) {
-          return state.name === _this33.extend;
+          return state.name === _this134.extend;
         })[0];
         if (base) {
           return base.$getAllChanges().concat(this.changes);
@@ -8233,8 +13315,18 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class49;
-}());
+  return QtQuick_State;
+}(QtQml_QtObject);
+
+QtQuick_State.properties = {
+  name: "string",
+  changes: "list",
+  extend: "string",
+  when: "bool"
+};
+QtQuick_State.defaultProperty = "changes";
+
+QmlWeb.registerQmlType(QtQuick_State);
 
 var platformsDetectors = [
 //{ name: "W8", regexp: /Windows NT 6\.2/ },
@@ -8244,68 +13336,73 @@ var platformsDetectors = [
 
 var systemPalettes = {};
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "SystemPalette",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  enums: {
-    SystemPalette: {
-      Active: "active", Inactive: "inactive", Disabled: "disabled"
-    }
-  },
-  properties: {
-    alternateBase: { type: "color", readOnly: true },
-    base: { type: "color", readOnly: true },
-    button: { type: "color", readOnly: true },
-    buttonText: { type: "color", readOnly: true },
-    dark: { type: "color", readOnly: true },
-    highlight: { type: "color", readOnly: true },
-    highlightedText: { type: "color", readOnly: true },
-    light: { type: "color", readOnly: true },
-    mid: { type: "color", readOnly: true },
-    midlight: { type: "color", readOnly: true },
-    shadow: { type: "color", readOnly: true },
-    text: { type: "color", readOnly: true },
-    window: { type: "color", readOnly: true },
-    windowText: { type: "color", readOnly: true },
+// eslint-disable-next-line no-undef
 
-    colorGroup: "enum"
-  }
-}, function () {
-  function _class50(meta) {
-    _classCallCheck(this, _class50);
+var QtQuick_SystemPalette = function (_QtQml_QtObject27) {
+  _inherits(QtQuick_SystemPalette, _QtQml_QtObject27);
 
-    QmlWeb.callSuper(this, meta);
+  function QtQuick_SystemPalette(meta) {
+    _classCallCheck(this, QtQuick_SystemPalette);
 
-    this.colorGroupChanged.connect(this, this.$onColorGroupChanged);
+    var _this135 = _possibleConstructorReturn(this, (QtQuick_SystemPalette.__proto__ || Object.getPrototypeOf(QtQuick_SystemPalette)).call(this, meta));
 
-    this.$platform = "OSX";
+    _this135.colorGroupChanged.connect(_this135, _this135.$onColorGroupChanged);
+
+    _this135.$platform = "OSX";
     // Detect OS
     for (var i = 0; i < platformsDetectors.length; ++i) {
       if (platformsDetectors[i].regexp.test(navigator.userAgent)) {
-        this.$platform = platformsDetectors[i].name;
+        _this135.$platform = platformsDetectors[i].name;
         break;
       }
     }
+
+    _this135.$onColorGroupChanged(_this135.colorGroup);
+    return _this135;
   }
 
-  _createClass(_class50, [{
+  _createClass(QtQuick_SystemPalette, [{
     key: "$onColorGroupChanged",
     value: function $onColorGroupChanged(newVal) {
-      var _this34 = this;
+      var _this136 = this;
 
-      var pallete = systemPalettes[this.$platform][newVal];
+      var name = ["active", "disabled", "inactive"][newVal];
+      var pallete = systemPalettes[this.$platform][name];
       this.$canEditReadOnlyProperties = true;
       Object.keys(pallete).forEach(function (key) {
-        _this34[key] = pallete[key];
+        _this136[key] = pallete[key];
       });
       delete this.$canEditReadOnlyProperties;
     }
   }]);
 
-  return _class50;
-}());
+  return QtQuick_SystemPalette;
+}(QtQml_QtObject);
+
+QtQuick_SystemPalette.enums = {
+  SystemPalette: {
+    Active: 0, Inactive: 2, Disabled: 1
+  }
+};
+QtQuick_SystemPalette.properties = {
+  alternateBase: { type: "color", readOnly: true },
+  base: { type: "color", readOnly: true },
+  button: { type: "color", readOnly: true },
+  buttonText: { type: "color", readOnly: true },
+  dark: { type: "color", readOnly: true },
+  highlight: { type: "color", readOnly: true },
+  highlightedText: { type: "color", readOnly: true },
+  light: { type: "color", readOnly: true },
+  mid: { type: "color", readOnly: true },
+  midlight: { type: "color", readOnly: true },
+  shadow: { type: "color", readOnly: true },
+  text: { type: "color", readOnly: true },
+  window: { type: "color", readOnly: true },
+  windowText: { type: "color", readOnly: true },
+
+  colorGroup: "enum"
+};
+
 
 systemPalettes.OSX = {
   active: {
@@ -8360,81 +13457,81 @@ systemPalettes.OSX = {
 
 QmlWeb.systemPalettes = systemPalettes;
 QmlWeb.platformsDetectors = platformsDetectors;
+QmlWeb.registerQmlType(QtQuick_SystemPalette);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Text",
-  versions: /.*/,
-  baseClass: "Item",
-  enums: {
-    Text: {
-      NoWrap: 0, WordWrap: 1, WrapAnywhere: 2, Wrap: 3,
-      WrapAtWordBoundaryOrAnywhere: 4,
-      AlignLeft: 1, AlignRight: 2, AlignHCenter: 4, AlignJustify: 8,
-      AlignTop: 32, AlignBottom: 64, AlignVCenter: 128,
-      Normal: 0, Outline: 1, Raised: 2, Sunken: 3
-    }
-  },
-  properties: {
-    color: { type: "color", initialValue: "black" },
-    text: "string",
-    lineHeight: "real",
-    wrapMode: { type: "enum", initialValue: 0 }, // Text.NoWrap
-    horizontalAlignment: { type: "enum", initialValue: 1 }, // Text.AlignLeft
-    style: "enum",
-    styleColor: "color"
-  }
-}, function () {
-  function _class51(meta) {
-    _classCallCheck(this, _class51);
+// eslint-disable-next-line no-undef
 
-    QmlWeb.callSuper(this, meta);
+var QtQuick_Text = function (_QtQuick_Item31) {
+  _inherits(QtQuick_Text, _QtQuick_Item31);
 
-    var fc = this.impl = document.createElement("span");
+  function QtQuick_Text(meta) {
+    _classCallCheck(this, QtQuick_Text);
+
+    var _this137 = _possibleConstructorReturn(this, (QtQuick_Text.__proto__ || Object.getPrototypeOf(QtQuick_Text)).call(this, meta));
+
+    var fc = _this137.impl = document.createElement("p");
     fc.style.pointerEvents = "none";
-    fc.style.width = "100%";
-    fc.style.height = "100%";
+    fc.style.margin = "0";
     fc.style.whiteSpace = "pre";
-    this.dom.style.textAlign = "left";
-    this.dom.appendChild(fc);
+    fc.style.display = "table-cell";
+    fc.style.verticalAlign = "top";
+    _this137.dom.style.display = "table";
+    _this137.dom.style.textAlign = "left";
+    _this137.dom.appendChild(fc);
 
-    var QMLFont = QmlWeb.getConstructor("QtQuick", "2.0", "Font");
-    this.font = new QMLFont(this);
+    _this137.colorChanged.connect(_this137, _this137.$onColorChanged);
+    _this137.textChanged.connect(_this137, _this137.$onTextChanged);
+    _this137.textFormatChanged.connect(_this137, _this137.$onTextFormatChanged);
+    _this137.lineHeightChanged.connect(_this137, _this137.$onLineHeightChanged);
+    _this137.wrapModeChanged.connect(_this137, _this137.$onWrapModeChanged);
+    _this137.horizontalAlignmentChanged.connect(_this137, _this137.$onHorizontalAlignmentChanged);
+    _this137.verticalAlignmentChanged.connect(_this137, _this137.$onVerticalAlignmentChanged);
+    _this137.styleChanged.connect(_this137, _this137.$onStyleChanged);
+    _this137.styleColorChanged.connect(_this137, _this137.$onStyleColorChanged);
 
-    this.colorChanged.connect(this, this.$onColorChanged);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.lineHeightChanged.connect(this, this.$onLineHeightChanged);
-    this.wrapModeChanged.connect(this, this.$onWrapModeChanged);
-    this.horizontalAlignmentChanged.connect(this, this.$onHorizontalAlignmentChanged);
-    this.styleChanged.connect(this, this.$onStyleChanged);
-    this.styleColorChanged.connect(this, this.$onStyleColorChanged);
+    _this137.widthChanged.connect(_this137, _this137.$onWidthChanged);
+    _this137.fontChanged.connect(_this137, _this137.$onFontChanged);
 
-    this.font.family = "sans-serif";
-    this.font.pointSize = 10;
-
-    this.widthChanged.connect(this, this.$onWidthChanged);
-
-    this.font.boldChanged.connect(this, this.$onFontChanged);
-    this.font.weightChanged.connect(this, this.$onFontChanged);
-    this.font.pixelSizeChanged.connect(this, this.$onFontChanged);
-    this.font.pointSizeChanged.connect(this, this.$onFontChanged);
-    this.font.familyChanged.connect(this, this.$onFontChanged);
-    this.font.letterSpacingChanged.connect(this, this.$onFontChanged);
-    this.font.wordSpacingChanged.connect(this, this.$onFontChanged);
-
-    this.Component.completed.connect(this, this.Component$onCompleted);
+    _this137.Component.completed.connect(_this137, _this137.Component$onCompleted);
+    return _this137;
   }
 
-  _createClass(_class51, [{
+  _createClass(QtQuick_Text, [{
+    key: "$redrawText",
+    value: function $redrawText() {
+      var text = this.text;
+      var format = this.textFormat;
+      if (format === this.Text.AutoText) {
+        // NOTE: this is not the exact same heuristics that Qt uses
+        if (/<[a-zA-Z]+(\s[^>]*)?\/?>/.test(text)) {
+          format = this.Text.StyledText;
+        } else {
+          format = this.Text.PlainText;
+        }
+      }
+      if (format === this.Text.PlainText) {
+        this.impl.innerHTML = "";
+        this.impl.appendChild(document.createTextNode(text));
+      } else {
+        // TODO: sanitize StyledText/RichText
+        this.impl.innerHTML = text;
+      }
+      this.$updateImplicit();
+    }
+  }, {
     key: "$onColorChanged",
     value: function $onColorChanged(newVal) {
-      this.impl.style.color = new QmlWeb.QColor(newVal);
+      this.impl.style.color = newVal.$css;
     }
   }, {
     key: "$onTextChanged",
-    value: function $onTextChanged(newVal) {
-      this.impl.innerHTML = newVal;
-      this.$updateImplicit();
+    value: function $onTextChanged() {
+      this.$redrawText();
+    }
+  }, {
+    key: "$onTextFormatChanged",
+    value: function $onTextFormatChanged() {
+      this.$redrawText();
     }
   }, {
     key: "$onWidthChanged",
@@ -8450,12 +13547,12 @@ QmlWeb.registerQmlType({
   }, {
     key: "$onStyleChanged",
     value: function $onStyleChanged(newVal) {
-      this.$updateShadow(newVal, this.styleColor);
+      this.$updateShadow(newVal, this.styleColor.$css);
     }
   }, {
     key: "$onStyleColorChanged",
     value: function $onStyleColorChanged(newVal) {
-      this.$updateShadow(this.style, new QmlWeb.QColor(newVal));
+      this.$updateShadow(this.style, newVal.$css);
     }
   }, {
     key: "$onWrapModeChanged",
@@ -8502,6 +13599,24 @@ QmlWeb.registerQmlType({
       this.$updateJustifyWhiteSpace();
     }
   }, {
+    key: "$onVerticalAlignmentChanged",
+    value: function $onVerticalAlignmentChanged(newVal) {
+      var verticalAlign = null;
+      switch (newVal) {
+        case this.Text.AlignTop:
+          verticalAlign = "top";
+          break;
+        case this.Text.AlignVCenter:
+          verticalAlign = "middle";
+          break;
+        case this.Text.AlignBottom:
+          verticalAlign = "bottom";
+          break;
+      }
+      this.impl.style.verticalAlign = verticalAlign;
+      this.$updateJustifyWhiteSpace();
+    }
+  }, {
     key: "$onFontChanged",
     value: function $onFontChanged() {
       this.$updateImplicit();
@@ -8518,17 +13633,27 @@ QmlWeb.registerQmlType({
         this.implicitHeight = this.implicitWidth = 0;
         return;
       }
+
+      if (!this.$isUsingImplicitWidth) {
+        this.implicitWidth = this.impl.offsetWidth;
+        this.implicitHeight = this.impl.offsetHeight;
+        return;
+      }
+
       var fc = this.impl;
+      var engine = QmlWeb.engine;
       // Need to move the child out of it's parent so that it can properly
       // recalculate it's "natural" offsetWidth/offsetHeight
-      if (this.$isUsingImplicitWidth) {
+      if (engine.dom === document.body && engine.dom !== engine.domTarget) {
+        // Can't use document.body here, as it could have Shadow DOM inside
+        // The root is document.body, though, so it's probably not hidden
+        engine.domTarget.appendChild(fc);
+      } else {
         document.body.appendChild(fc);
       }
       var height = fc.offsetHeight;
       var width = fc.offsetWidth;
-      if (this.$isUsingImplicitWidth) {
-        this.dom.appendChild(fc);
-      }
+      this.dom.appendChild(fc);
 
       this.implicitHeight = height;
       this.implicitWidth = width;
@@ -8565,74 +13690,73 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class51;
-}());
+  return QtQuick_Text;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "TextEdit",
-  versions: /.*/,
-  baseClass: "Item",
-  properties: {
-    activeFocusOnPress: { type: "bool", initialValue: true },
-    baseUrl: "url",
-    canPaste: "bool",
-    canRedo: "bool",
-    canUndo: "bool",
-    color: { type: "color", initialValue: "white" },
-    contentHeight: "real",
-    contentWidth: "real",
-    cursorDelegate: "Component",
-    cursorPosition: "int",
-    cursorRectangle: "rectangle",
-    cursorVisible: { type: "bool", initialValue: true },
-    effectiveHorizontalAlignment: "enum",
-    horizontalAlignment: "enum",
-    hoveredLink: "string",
-    inputMethodComposing: "bool",
-    inputMethodHints: "enum",
-    length: "int",
-    lineCount: "int",
-    mouseSelectionMode: "enum",
-    persistentSelection: "bool",
-    readOnly: "bool",
-    renderType: "enum",
-    selectByKeyboard: { type: "bool", initialValue: true },
-    selectByMouse: "bool",
-    selectedText: "string",
-    selectedTextColor: { type: "color", initialValue: "yellow" },
-    selectionColor: { type: "color", initialValue: "pink" },
-    selectionEnd: "int",
-    selectionStart: "int",
-    text: "string",
-    textDocument: "TextDocument",
-    textFormat: "enum",
-    textMargin: "real",
-    verticalAlignment: "enum",
-    wrapMode: "enum"
-  },
-  signals: {
-    linkActivated: [{ type: "string", name: "link" }],
-    linkHovered: [{ type: "string", name: "link" }]
+QtQuick_Text.enums = {
+  Text: {
+    NoWrap: 0, WordWrap: 1, WrapAnywhere: 2, Wrap: 3,
+    WrapAtWordBoundaryOrAnywhere: 4,
+    AlignLeft: 1, AlignRight: 2, AlignHCenter: 4, AlignJustify: 8,
+    AlignTop: 32, AlignBottom: 64, AlignVCenter: 128,
+    AutoText: 2, PlainText: 0, StyledText: 4, RichText: 1,
+    Normal: 0, Outline: 1, Raised: 2, Sunken: 3
   }
-}, function () {
-  function _class52(meta) {
-    var _this35 = this;
+};
+QtQuick_Text.properties = {
+  color: { type: "color", initialValue: "black" },
+  text: "string",
+  textFormat: { type: "enum", initialValue: 2 }, // Text.AutoText
+  font: "font",
+  lineHeight: "real",
+  wrapMode: { type: "enum", initialValue: 0 }, // Text.NoWrap
+  horizontalAlignment: { type: "enum", initialValue: 1 }, // Text.AlignLeft
+  verticalAlignment: { type: "enum", initialValue: 32 }, // Text.AlignTop
+  style: "enum",
+  styleColor: "color"
+};
 
-    _classCallCheck(this, _class52);
+QmlWeb.registerQmlType(QtQuick_Text);
 
-    QmlWeb.callSuper(this, meta);
+// eslint-disable-next-line no-undef
 
-    var QMLFont = QmlWeb.getConstructor("QtQuick", "2.0", "Font");
-    this.font = new QMLFont(this);
+var QtQuick_Controls_2_Label = function (_QtQuick_Text) {
+  _inherits(QtQuick_Controls_2_Label, _QtQuick_Text);
+
+  function QtQuick_Controls_2_Label() {
+    _classCallCheck(this, QtQuick_Controls_2_Label);
+
+    return _possibleConstructorReturn(this, (QtQuick_Controls_2_Label.__proto__ || Object.getPrototypeOf(QtQuick_Controls_2_Label)).apply(this, arguments));
+  }
+
+  return QtQuick_Controls_2_Label;
+}(QtQuick_Text);
+
+QtQuick_Controls_2_Label.versions = /^2\./;
+QtQuick_Controls_2_Label.properties = {
+  background: "Item",
+  palette: "palette"
+};
+
+QmlWeb.registerQmlType(QtQuick_Controls_2_Label);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_TextEdit = function (_QtQuick_Item32) {
+  _inherits(QtQuick_TextEdit, _QtQuick_Item32);
+
+  function QtQuick_TextEdit(meta) {
+    _classCallCheck(this, QtQuick_TextEdit);
 
     // Undo / Redo stacks;
-    this.undoStack = [];
-    this.undoStackPosition = -1;
-    this.redoStack = [];
-    this.redoStackPosition = -1;
+    var _this139 = _possibleConstructorReturn(this, (QtQuick_TextEdit.__proto__ || Object.getPrototypeOf(QtQuick_TextEdit)).call(this, meta));
 
-    var textarea = this.impl = document.createElement("textarea");
+    _this139.undoStack = [];
+    _this139.undoStackPosition = -1;
+    _this139.redoStack = [];
+    _this139.redoStackPosition = -1;
+
+    var textarea = _this139.impl = document.createElement("textarea");
     textarea.style.pointerEvents = "auto";
     textarea.style.width = "100%";
     textarea.style.height = "100%";
@@ -8646,18 +13770,19 @@ QmlWeb.registerQmlType({
     // the positioning, so we need to manually set it to 0.
     textarea.style.margin = "0";
     textarea.disabled = false;
-    this.dom.appendChild(textarea);
+    _this139.dom.appendChild(textarea);
 
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.colorChanged.connect(this, this.$onColorChanged);
+    _this139.Component.completed.connect(_this139, _this139.Component$onCompleted);
+    _this139.textChanged.connect(_this139, _this139.$onTextChanged);
+    _this139.colorChanged.connect(_this139, _this139.$onColorChanged);
 
-    this.impl.addEventListener("input", function () {
-      return _this35.$updateValue();
+    _this139.impl.addEventListener("input", function () {
+      return _this139.$updateValue();
     });
+    return _this139;
   }
 
-  _createClass(_class52, [{
+  _createClass(QtQuick_TextEdit, [{
     key: "append",
     value: function append(text) {
       this.text += text;
@@ -8763,6 +13888,7 @@ QmlWeb.registerQmlType({
     key: "Component$onCompleted",
     value: function Component$onCompleted() {
       this.selectByKeyboard = !this.readOnly;
+      this.impl.readOnly = this.readOnly;
       this.$updateValue();
       this.implicitWidth = this.offsetWidth;
       this.implicitHeight = this.offsetHeight;
@@ -8775,7 +13901,7 @@ QmlWeb.registerQmlType({
   }, {
     key: "$onColorChanged",
     value: function $onColorChanged(newVal) {
-      this.impl.style.color = newVal;
+      this.impl.style.color = newVal.$css;
     }
   }, {
     key: "$updateValue",
@@ -8811,39 +13937,88 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class52;
-}());
+  return QtQuick_TextEdit;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "TextInput",
-  versions: /.*/,
-  baseClass: "Item",
-  enums: {
-    TextInput: { Normal: 0, Password: 1, NoEcho: 2, PasswordEchoOnEdit: 3 }
-  },
-  properties: {
-    text: "string",
-    maximumLength: { type: "int", initialValue: -1 },
-    readOnly: "bool",
-    validator: "var",
-    echoMode: "enum" // TextInput.Normal
-  },
-  signals: {
-    accepted: []
+QtQuick_TextEdit.properties = {
+  activeFocusOnPress: { type: "bool", initialValue: true },
+  baseUrl: "url",
+  canPaste: "bool",
+  canRedo: "bool",
+  canUndo: "bool",
+  color: { type: "color", initialValue: "white" },
+  contentHeight: "real",
+  contentWidth: "real",
+  cursorDelegate: "Component",
+  cursorPosition: "int",
+  cursorRectangle: "rect",
+  cursorVisible: { type: "bool", initialValue: true },
+  effectiveHorizontalAlignment: "enum",
+  font: "font",
+  horizontalAlignment: "enum",
+  hoveredLink: "string",
+  inputMethodComposing: "bool",
+  inputMethodHints: "enum",
+  length: "int",
+  lineCount: "int",
+  mouseSelectionMode: "enum",
+  persistentSelection: "bool",
+  readOnly: "bool",
+  renderType: "enum",
+  selectByKeyboard: { type: "bool", initialValue: true },
+  selectByMouse: "bool",
+  selectedText: "string",
+  selectedTextColor: { type: "color", initialValue: "yellow" },
+  selectionColor: { type: "color", initialValue: "pink" },
+  selectionEnd: "int",
+  selectionStart: "int",
+  text: "string",
+  textDocument: "TextDocument",
+  textFormat: "enum",
+  textMargin: "real",
+  verticalAlignment: "enum",
+  wrapMode: "enum"
+};
+QtQuick_TextEdit.signals = {
+  linkActivated: [{ type: "string", name: "link" }],
+  linkHovered: [{ type: "string", name: "link" }]
+};
+
+QmlWeb.registerQmlType(QtQuick_TextEdit);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Controls_TextArea = function (_QtQuick_TextEdit) {
+  _inherits(QtQuick_Controls_TextArea, _QtQuick_TextEdit);
+
+  function QtQuick_Controls_TextArea(meta) {
+    _classCallCheck(this, QtQuick_Controls_TextArea);
+
+    var _this140 = _possibleConstructorReturn(this, (QtQuick_Controls_TextArea.__proto__ || Object.getPrototypeOf(QtQuick_Controls_TextArea)).call(this, meta));
+
+    var textarea = _this140.impl;
+    textarea.style.padding = "5px";
+    textarea.style.borderWidth = "1px";
+    textarea.style.backgroundColor = "#fff";
+    return _this140;
   }
-}, function () {
-  function _class53(meta) {
-    var _this36 = this;
 
-    _classCallCheck(this, _class53);
+  return QtQuick_Controls_TextArea;
+}(QtQuick_TextEdit);
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_Controls_TextArea);
 
-    var QMLFont = QmlWeb.getConstructor("QtQuick", "2.0", "Font");
-    this.font = new QMLFont(this);
+// eslint-disable-next-line no-undef
 
-    var input = this.impl = document.createElement("input");
+var QtQuick_TextInput = function (_QtQuick_Item33) {
+  _inherits(QtQuick_TextInput, _QtQuick_Item33);
+
+  function QtQuick_TextInput(meta) {
+    _classCallCheck(this, QtQuick_TextInput);
+
+    var _this141 = _possibleConstructorReturn(this, (QtQuick_TextInput.__proto__ || Object.getPrototypeOf(QtQuick_TextInput)).call(this, meta));
+
+    var input = _this141.impl = document.createElement("input");
     input.type = "text";
     input.disabled = true;
     input.style.pointerEvents = "auto";
@@ -8853,23 +14028,24 @@ QmlWeb.registerQmlType({
     input.style.padding = "0";
     input.style.width = "100%";
     input.style.height = "100%";
-    this.dom.appendChild(input);
-    this.setupFocusOnDom(input);
+    _this141.dom.appendChild(input);
+    _this141.setupFocusOnDom(input);
     input.disabled = false;
 
-    this.Component.completed.connect(this, this.Component$onCompleted);
-    this.textChanged.connect(this, this.$onTextChanged);
-    this.echoModeChanged.connect(this, this.$onEchoModeChanged);
-    this.maximumLengthChanged.connect(this, this.$onMaximumLengthChanged);
-    this.readOnlyChanged.connect(this, this.$onReadOnlyChanged);
-    this.Keys.pressed.connect(this, this.Keys$onPressed);
+    _this141.Component.completed.connect(_this141, _this141.Component$onCompleted);
+    _this141.textChanged.connect(_this141, _this141.$onTextChanged);
+    _this141.echoModeChanged.connect(_this141, _this141.$onEchoModeChanged);
+    _this141.maximumLengthChanged.connect(_this141, _this141.$onMaximumLengthChanged);
+    _this141.readOnlyChanged.connect(_this141, _this141.$onReadOnlyChanged);
+    _this141.Keys.pressed.connect(_this141, _this141.Keys$onPressed);
 
-    this.impl.addEventListener("input", function () {
-      return _this36.$updateValue();
+    _this141.impl.addEventListener("input", function () {
+      return _this141.$updateValue();
     });
+    return _this141;
   }
 
-  _createClass(_class53, [{
+  _createClass(QtQuick_TextInput, [{
     key: "Component$onCompleted",
     value: function Component$onCompleted() {
       this.implicitWidth = this.impl.offsetWidth;
@@ -8948,31 +14124,66 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class53;
-}());
+  return QtQuick_TextInput;
+}(QtQuick_Item);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Transition",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    animations: "list",
-    from: { type: "string", initialValue: "*" },
-    to: { type: "string", initialValue: "*" },
-    reversible: "bool"
-  },
-  defaultProperty: "animations"
-}, function () {
-  function _class54(meta) {
-    _classCallCheck(this, _class54);
+QtQuick_TextInput.enums = {
+  TextInput: { Normal: 0, Password: 1, NoEcho: 2, PasswordEchoOnEdit: 3 }
+};
+QtQuick_TextInput.properties = {
+  text: "string",
+  font: "font",
+  maximumLength: { type: "int", initialValue: -1 },
+  readOnly: "bool",
+  validator: "var",
+  echoMode: "enum" // TextInput.Normal
+};
+QtQuick_TextInput.signals = {
+  accepted: []
+};
 
-    QmlWeb.callSuper(this, meta);
+QmlWeb.registerQmlType(QtQuick_TextInput);
 
-    this.$item = this.$parent;
+// eslint-disable-next-line no-undef
+
+var QtQuick_Transition = function (_QtQml_QtObject28) {
+  _inherits(QtQuick_Transition, _QtQml_QtObject28);
+
+  function QtQuick_Transition(meta) {
+    _classCallCheck(this, QtQuick_Transition);
+
+    var _this142 = _possibleConstructorReturn(this, (QtQuick_Transition.__proto__ || Object.getPrototypeOf(QtQuick_Transition)).call(this, meta));
+
+    _this142.$item = _this142.$parent;
+    _this142.animationsChanged.connect(_this142, _this142.$updateAnimations);
+    return _this142;
   }
 
-  _createClass(_class54, [{
+  _createClass(QtQuick_Transition, [{
+    key: "$updateAnimations",
+    value: function $updateAnimations() {
+      var flags = QmlWeb.Signal.UniqueConnection;
+      for (var i = 0; i < this.animations.length; i++) {
+        var animation = this.animations[i];
+        animation.runningChanged.connect(this, this.$updateRunning, flags);
+        if (animation.target === this || !animation.target) {
+          animation.$properties.target.set(this.$parent, QmlWeb.QMLProperty.ReasonInit);
+        }
+      }
+    }
+  }, {
+    key: "$updateRunning",
+    value: function $updateRunning() {
+      var running = false;
+      for (var i = 0; i < this.animations.length; i++) {
+        if (this.animations[i].running) {
+          running = true;
+          break;
+        }
+      }
+      if (this.running !== running) this.running = running;
+    }
+  }, {
     key: "$start",
     value: function $start(actions) {
       for (var i = 0; i < this.animations.length; i++) {
@@ -8983,9 +14194,9 @@ QmlWeb.registerQmlType({
             $actions = animation.$actions;
 
         for (var j in actions) {
-          var _action6 = actions[j];
-          if (($targets.length === 0 || $targets.indexOf(_action6.target) !== -1) && ($props.length === 0 || $props.indexOf(_action6.property) !== -1)) {
-            $actions.push(_action6);
+          var _action10 = actions[j];
+          if (($targets.length === 0 || $targets.indexOf(_action10.target) !== -1) && ($props.length === 0 || $props.indexOf(_action10.property) !== -1)) {
+            $actions.push(_action10);
           }
         }
         animation.start();
@@ -9000,67 +14211,524 @@ QmlWeb.registerQmlType({
     }
   }]);
 
-  return _class54;
-}());
+  return QtQuick_Transition;
+}(QtQml_QtObject);
 
-QmlWeb.registerQmlType({
-  module: "QtQuick",
-  name: "Translate",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  properties: {
-    x: "real",
-    y: "real"
+QtQuick_Transition.properties = {
+  animations: "list",
+  from: { type: "string", initialValue: "*" },
+  to: { type: "string", initialValue: "*" },
+  reversible: "bool",
+  running: "bool"
+};
+QtQuick_Transition.defaultProperty = "animations";
+
+QmlWeb.registerQmlType(QtQuick_Transition);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_Translate = function (_QtQml_QtObject29) {
+  _inherits(QtQuick_Translate, _QtQml_QtObject29);
+
+  function QtQuick_Translate(meta) {
+    _classCallCheck(this, QtQuick_Translate);
+
+    var _this143 = _possibleConstructorReturn(this, (QtQuick_Translate.__proto__ || Object.getPrototypeOf(QtQuick_Translate)).call(this, meta));
+
+    _this143.xChanged.connect(_this143.$parent, _this143.$parent.$updateTransform);
+    _this143.yChanged.connect(_this143.$parent, _this143.$parent.$updateTransform);
+    return _this143;
   }
-}, function () {
-  function _class55(meta) {
-    _classCallCheck(this, _class55);
 
-    QmlWeb.callSuper(this, meta);
+  return QtQuick_Translate;
+}(QtQml_QtObject);
 
-    this.xChanged.connect(this.$parent, this.$parent.$updateTransform);
-    this.yChanged.connect(this.$parent, this.$parent.$updateTransform);
+QtQuick_Translate.properties = {
+  x: "real",
+  y: "real"
+};
+
+QmlWeb.registerQmlType(QtQuick_Translate);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_UniformAnimator = function (_QtQuick_Animator4) {
+  _inherits(QtQuick_UniformAnimator, _QtQuick_Animator4);
+
+  function QtQuick_UniformAnimator() {
+    _classCallCheck(this, QtQuick_UniformAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_UniformAnimator.__proto__ || Object.getPrototypeOf(QtQuick_UniformAnimator)).apply(this, arguments));
   }
 
-  return _class55;
-}());
+  return QtQuick_UniformAnimator;
+}(QtQuick_Animator);
+
+QtQuick_UniformAnimator.versions = /^2\./;
+QtQuick_UniformAnimator.properties = {
+  uniform: "string"
+};
+
+QmlWeb.registerQmlType(QtQuick_UniformAnimator);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_XAnimator = function (_QtQuick_Animator5) {
+  _inherits(QtQuick_XAnimator, _QtQuick_Animator5);
+
+  function QtQuick_XAnimator() {
+    _classCallCheck(this, QtQuick_XAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_XAnimator.__proto__ || Object.getPrototypeOf(QtQuick_XAnimator)).apply(this, arguments));
+  }
+
+  return QtQuick_XAnimator;
+}(QtQuick_Animator);
+
+QtQuick_XAnimator.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_XAnimator);
+
+// eslint-disable-next-line no-undef
+
+var QtQuick_YAnimator = function (_QtQuick_Animator6) {
+  _inherits(QtQuick_YAnimator, _QtQuick_Animator6);
+
+  function QtQuick_YAnimator() {
+    _classCallCheck(this, QtQuick_YAnimator);
+
+    return _possibleConstructorReturn(this, (QtQuick_YAnimator.__proto__ || Object.getPrototypeOf(QtQuick_YAnimator)).apply(this, arguments));
+  }
+
+  return QtQuick_YAnimator;
+}(QtQuick_Animator);
+
+QtQuick_YAnimator.versions = /^2\./;
+
+QmlWeb.registerQmlType(QtQuick_YAnimator);
+
+// eslint-disable-next-line no-undef
+
+var QtTest_SignalSpy = function (_QtQuick_Item34) {
+  _inherits(QtTest_SignalSpy, _QtQuick_Item34);
+
+  function QtTest_SignalSpy() {
+    _classCallCheck(this, QtTest_SignalSpy);
+
+    return _possibleConstructorReturn(this, (QtTest_SignalSpy.__proto__ || Object.getPrototypeOf(QtTest_SignalSpy)).apply(this, arguments));
+  }
+
+  _createClass(QtTest_SignalSpy, [{
+    key: "clear",
+
+
+    // TODO
+
+    value: function clear() {
+      this.count = 0;
+      this.signalArguments.length = 0;
+      //this.valid = false;
+    }
+
+    /*
+    wait(timeout = 5000) {
+    }
+    */
+
+  }]);
+
+  return QtTest_SignalSpy;
+}(QtQuick_Item);
+
+QtTest_SignalSpy.versions = /^1\./;
+QtTest_SignalSpy.properties = {
+  count: "int",
+  signalArguments: "list",
+  signalName: "string",
+  target: "var",
+  valid: "bool"
+};
+
+QmlWeb.registerQmlType(QtTest_SignalSpy);
+
+// eslint-disable-next-line no-undef
+
+var QtTest_TestCase = function (_QtQuick_Item35) {
+  _inherits(QtTest_TestCase, _QtQuick_Item35);
+
+  function QtTest_TestCase(meta) {
+    _classCallCheck(this, QtTest_TestCase);
+
+    var _this148 = _possibleConstructorReturn(this, (QtTest_TestCase.__proto__ || Object.getPrototypeOf(QtTest_TestCase)).call(this, meta));
+
+    _this148.Component.completed.connect(_this148, _this148.Component$onCompleted);
+
+    var engine = QmlWeb.engine;
+    if (!engine.tests) {
+      QmlWeb.engine.tests = {
+        name: engine.name || "Run_" + Math.random().toString(36).slice(2, 10),
+        started: false,
+        finished: false,
+        duration: 0,
+        total: 0,
+        completed: 0,
+        errors: [],
+        stats: {
+          pass: 0,
+          fail: 0,
+          skip: 0
+        }
+      };
+    }
+    QmlWeb.engine.tests.total++;
+
+    _this148.console = {
+      assert: function assert() {
+        var _console;
+
+        return (_console = console).assert.apply(_console, arguments);
+      },
+      error: function error() {
+        var _console2;
+
+        for (var _len26 = arguments.length, a = Array(_len26), _key27 = 0; _key27 < _len26; _key27++) {
+          a[_key27] = arguments[_key27];
+        }
+
+        return (_console2 = console).error.apply(_console2, ["QSYSTEM: " + _this148.$testId + " qml:"].concat(a));
+      },
+      info: function info() {
+        var _console3;
+
+        for (var _len27 = arguments.length, a = Array(_len27), _key28 = 0; _key28 < _len27; _key28++) {
+          a[_key28] = arguments[_key28];
+        }
+
+        return (_console3 = console).info.apply(_console3, ["QINFO  : " + _this148.$testId + " qml:"].concat(a));
+      },
+      log: function log() {
+        var _console4;
+
+        for (var _len28 = arguments.length, a = Array(_len28), _key29 = 0; _key29 < _len28; _key29++) {
+          a[_key29] = arguments[_key29];
+        }
+
+        return (_console4 = console).log.apply(_console4, ["QDEBUG : " + _this148.$testId + " qml:"].concat(a));
+      },
+      time: function time() {
+        var _console5;
+
+        return (_console5 = console).time.apply(_console5, arguments);
+      },
+      timeEnd: function timeEnd() {
+        var _console6;
+
+        return (_console6 = console).timeEnd.apply(_console6, arguments);
+      },
+      trace: function trace() {
+        var _console7;
+
+        return (_console7 = console).trace.apply(_console7, arguments);
+      },
+      warn: function warn() {
+        var _console8;
+
+        for (var _len29 = arguments.length, a = Array(_len29), _key30 = 0; _key30 < _len29; _key30++) {
+          a[_key30] = arguments[_key30];
+        }
+
+        return (_console8 = console).warn.apply(_console8, ["QWARN  : " + _this148.$testId + " qml:"].concat(a));
+      }
+    };
+    return _this148;
+  }
+
+  _createClass(QtTest_TestCase, [{
+    key: "Component$onCompleted",
+    value: function Component$onCompleted() {
+      var _this149 = this;
+
+      var info = QmlWeb.engine.tests;
+      if (!info.started) {
+        console.log("********* Start testing of " + info.name + " *********");
+        console.log("Config: Using QmlWeb, " + window.navigator.userAgent);
+        info.started = true;
+      }
+
+      var keys = Object.keys(this);
+      var tests = keys.filter(function (key) {
+        return key.lastIndexOf("test_", 0) === 0;
+      }).filter(function (key) {
+        return key.indexOf("_data", key.length - 5) === -1;
+      }).sort();
+
+      tests.unshift("initTestCase");
+      tests.push("cleanupTestCase");
+      tests.forEach(function (test) {
+        _this149.$testId = info.name + "::" + _this149.name + "::" + test + "()";
+        var special = test === "initTestCase" || test === "cleanupTestCase";
+
+        var dstart = performance.now();
+        var data = void 0;
+        if (_this149[test + "_data"] && !special) {
+          data = _this149[test + "_data"]();
+          if (!data || !data.length) {
+            _this149.warn("no data supplied for " + test + "() by " + test + "_data()");
+            data = [];
+          }
+        } else if (_this149.init_data && !special) {
+          data = _this149.init_data();
+          if (!data || !data.length) {
+            data = undefined;
+          }
+        }
+        if (!data) {
+          data = [null];
+        }
+        var dend = performance.now();
+        info.duration += dend - dstart;
+
+        data.forEach(function (row) {
+          var arg = row ? row.tag : "";
+          _this149.$testId = info.name + "::" + _this149.name + "::" + test + "(" + arg + ")";
+          var start = performance.now();
+          var error = void 0;
+          try {
+            if (!special) {
+              _this149.init();
+            }
+            _this149[test](row);
+          } catch (e) {
+            error = e;
+          } finally {
+            if (!special) {
+              _this149.cleanup();
+            }
+          }
+          var end = performance.now();
+          info.duration += end - start;
+          if (error && error.skip) {
+            info.stats.skip++;
+            console.log("SKIP   : " + _this149.$testId + " " + error.message);
+          } else if (error) {
+            info.stats.fail++;
+            info.errors.push(_this149.$testId + " " + error.message);
+            console.log("FAIL!  : " + _this149.$testId + " " + error.message);
+            if ("actual" in error) {
+              console.log("   Actual   (): " + error.actual);
+            }
+            if ("expected" in error) {
+              console.log("   Expected (): " + error.expected);
+            }
+          } else {
+            info.stats.pass++;
+            console.log("PASS   : " + _this149.$testId);
+          }
+        });
+
+        _this149.$testId = info.name + "::UnknownTestFunc()";
+      });
+
+      // TODO: benchmarks
+
+      info.completed++;
+      if (info.completed === info.total) {
+        info.finished = true;
+        var _info$stats = info.stats,
+            pass = _info$stats.pass,
+            fail = _info$stats.fail,
+            skip = _info$stats.skip;
+
+        var duration = Math.round(info.duration * 100) / 100;
+        console.log("Totals: " + pass + " passed, " + fail + " failed, " + skip + " skipped, " + duration + "ms");
+        console.log("********* Finished testing of " + info.name + " *********");
+      }
+    }
+
+    // No-ops
+
+  }, {
+    key: "init",
+    value: function init() {}
+  }, {
+    key: "initTestCase",
+    value: function initTestCase() {}
+  }, {
+    key: "cleanup",
+    value: function cleanup() {}
+  }, {
+    key: "cleanupTestCase",
+    value: function cleanupTestCase() {}
+
+    // API
+
+  }, {
+    key: "compare",
+    value: function compare(actual, expected) {
+      var message = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : "";
+
+      if (actual !== expected) {
+        var err = new Error(message);
+        err.actual = actual;
+        err.expected = expected;
+        throw err;
+      }
+    }
+  }, {
+    key: "verify",
+    value: function verify(condition) {
+      var message = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : "";
+
+      if (!condition) {
+        throw new Error("'" + message + "' returned FALSE. ()");
+      }
+    }
+  }, {
+    key: "fail",
+    value: function fail() {
+      var message = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : "";
+
+      throw new Error(message);
+    }
+  }, {
+    key: "warn",
+    value: function warn(message) {
+      console.warn("WARNING: " + this.$testId + " " + message);
+    }
+  }, {
+    key: "skip",
+    value: function skip() {
+      var message = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : "";
+
+      var err = new Error(message);
+      err.skip = true;
+      throw err;
+    }
+    /*
+    expectFail(tag, message) {
+      // TODO
+    }
+    expectFailContinue(tag, message) {
+      // TODO
+    }
+    findChild(parent, objectName) {
+      // TODO
+      // return QtObject
+    }
+    fuzzyCompare(actual, expected, delta, message) {
+      // TODO
+    }
+    grabImage(item) {
+      if (!window.top || !window.top.callPhantom) {
+        this.skip("Can't use TestCase::grabImage() without PhantomJS.");
+      }
+      // TODO
+      return {
+        red: (x, y) => {},
+        green: (x, y) => {},
+        blue: (x, y) => {},
+        alpha: (x, y) => {},
+        pixel: (x, y) => {},
+        equals: image => false
+      };
+    }
+    ignoreWarning(message) {
+      // TODO
+    }
+    sleep(ms) {
+      // TODO
+    }
+    tryCompare(obj, property, expected, timeout, message) {
+      // TODO
+    }
+    wait(ms) {
+      // TODO
+    }
+    waitForRendering(item, timeout = 5000) {
+      // TODO
+    }
+    */
+
+    // TODO
+    /*
+    // Events
+    keyClick(key, modifiers, delay = -1) {
+      // TODO
+    }
+    keyPress(key, modifiers, delay = -1) {
+      // TODO
+    }
+    keyRelease(key, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseClick(item, x, y, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseDoubleClick(item, x, y, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseDoubleClickSequence(item, x, y, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseDrag(item, x, y, dx, dy, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseMove(item, x, y, delay = -1) {
+      // TODO
+    }
+    mousePress(item, x, y, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseRelease(item, x, y, button, modifiers, delay = -1) {
+      // TODO
+    }
+    mouseWheel(item, x, y, xDelta, yDelta, button, modifiers, delay = -1) {
+      // button = Qt.LeftButton, modifiers = Qt.NoModifier
+      // TODO
+    }
+    */
+
+  }]);
+
+  return QtTest_TestCase;
+}(QtQuick_Item);
+
+QtTest_TestCase.versions = /^1\./;
+QtTest_TestCase.properties = {
+  completed: "bool",
+  name: "string",
+  optional: "bool",
+  running: "bool",
+  when: "bool",
+  windowShown: "bool"
+};
+
+QmlWeb.registerQmlType(QtTest_TestCase);
 
 // WARNING: Can have wrong behavior if url is changed while the socket is in
 // Connecting state.
 // TODO: Recheck everything.
 
-QmlWeb.registerQmlType({
-  module: "QtWebSockets",
-  name: "WebSocket",
-  versions: /.*/,
-  baseClass: "QtQml.QtObject",
-  enums: {
-    WebSocket: { Connecting: 0, Open: 1, Closing: 2, Closed: 3, Error: 4 }
-  },
-  properties: {
-    active: "bool",
-    status: { type: "enum", initialValue: 3 }, // WebSocket.Closed
-    errorString: "string",
-    url: "url"
-  },
-  signals: {
-    textMessageReceived: [{ type: "string", name: "message" }]
-  }
-}, function () {
-  function _class56(meta) {
-    _classCallCheck(this, _class56);
+// eslint-disable-next-line no-undef
 
-    QmlWeb.callSuper(this, meta);
+var QtWebSockets_WebSocket = function (_QtQml_QtObject30) {
+  _inherits(QtWebSockets_WebSocket, _QtQml_QtObject30);
 
-    this.$socket = undefined;
-    this.$reconnect = false;
+  function QtWebSockets_WebSocket(meta) {
+    _classCallCheck(this, QtWebSockets_WebSocket);
 
-    this.statusChanged.connect(this, this.$onStatusChanged);
-    this.activeChanged.connect(this, this.$reconnectSocket);
-    this.urlChanged.connect(this, this.$reconnectSocket);
+    var _this150 = _possibleConstructorReturn(this, (QtWebSockets_WebSocket.__proto__ || Object.getPrototypeOf(QtWebSockets_WebSocket)).call(this, meta));
+
+    _this150.$socket = undefined;
+    _this150.$reconnect = false;
+
+    _this150.statusChanged.connect(_this150, _this150.$onStatusChanged);
+    _this150.activeChanged.connect(_this150, _this150.$reconnectSocket);
+    _this150.urlChanged.connect(_this150, _this150.$reconnectSocket);
+    return _this150;
   }
 
-  _createClass(_class56, [{
+  _createClass(QtWebSockets_WebSocket, [{
     key: "$onStatusChanged",
     value: function $onStatusChanged(status) {
       if (status !== this.WebSocket.Error) {
@@ -9070,7 +14738,7 @@ QmlWeb.registerQmlType({
   }, {
     key: "$connectSocket",
     value: function $connectSocket() {
-      var _this37 = this;
+      var _this151 = this;
 
       this.$reconnect = false;
 
@@ -9081,20 +14749,20 @@ QmlWeb.registerQmlType({
       this.status = this.WebSocket.Connecting;
       this.$socket = new WebSocket(this.url);
       this.$socket.onopen = function () {
-        _this37.status = _this37.WebSocket.Open;
+        _this151.status = _this151.WebSocket.Open;
       };
       this.$socket.onclose = function () {
-        _this37.status = _this37.WebSocket.Closed;
-        if (_this37.$reconnect) {
-          _this37.$connectSocket();
+        _this151.status = _this151.WebSocket.Closed;
+        if (_this151.$reconnect) {
+          _this151.$connectSocket();
         }
       };
       this.$socket.onerror = function (error) {
-        _this37.errorString = error.message;
-        _this37.status = _this37.WebSocket.Error;
+        _this151.errorString = error.message;
+        _this151.status = _this151.WebSocket.Error;
       };
       this.$socket.onmessage = function (message) {
-        _this37.textMessageReceived(message.data);
+        _this151.textMessageReceived(message.data);
       };
     }
   }, {
@@ -9115,10 +14783,171 @@ QmlWeb.registerQmlType({
         this.$socket.send(message);
       }
     }
+  }, {
+    key: "sendBinaryMessage",
+    value: function sendBinaryMessage(message) {
+      if (this.status === this.WebSocket.Open) {
+        this.$socket.send(message);
+      }
+    }
   }]);
 
-  return _class56;
-}());
+  return QtWebSockets_WebSocket;
+}(QtQml_QtObject);
+
+QtWebSockets_WebSocket.enums = {
+  WebSocket: { Connecting: 0, Open: 1, Closing: 2, Closed: 3, Error: 4 }
+};
+QtWebSockets_WebSocket.properties = {
+  active: "bool",
+  status: { type: "enum", initialValue: 3 }, // WebSocket.Closed
+  errorString: "string",
+  url: "url"
+};
+QtWebSockets_WebSocket.signals = {
+  textMessageReceived: [{ type: "string", name: "message" }]
+};
+
+QmlWeb.registerQmlType(QtWebSockets_WebSocket);
+
+// eslint-disable-next-line no-undef
+
+var QtWebView_WebView = function (_QtQuick_Item36) {
+  _inherits(QtWebView_WebView, _QtQuick_Item36);
+
+  function QtWebView_WebView(meta) {
+    _classCallCheck(this, QtWebView_WebView);
+
+    var _this152 = _possibleConstructorReturn(this, (QtWebView_WebView.__proto__ || Object.getPrototypeOf(QtWebView_WebView)).call(this, meta));
+
+    _this152.urlChanged.connect(_this152, _this152.$onUrlChanged);
+
+    var iframe = _this152.impl = document.createElement("iframe");
+    iframe.style.display = "block";
+    iframe.style.position = "absolute";
+    iframe.style.width = "100%";
+    iframe.style.height = "100%";
+    iframe.style.borderWidth = "0";
+    iframe.style.pointerEvents = "auto";
+    _this152.dom.appendChild(iframe);
+
+    iframe.onload = function () {
+      try {
+        _this152.title = iframe.contentDocument.title;
+      } catch (e) {
+        console.log("CSP prevents us from reading title for " + _this152.url);
+        _this152.title = "";
+      }
+      _this152.loadProgress = 100;
+      _this152.loading = false;
+    };
+    iframe.onerror = function () {
+      _this152.title = "";
+      _this152.loadProgress = 0;
+      _this152.loading = false;
+    };
+    return _this152;
+  }
+
+  _createClass(QtWebView_WebView, [{
+    key: "$onUrlChanged",
+    value: function $onUrlChanged(newVal) {
+      this.loadProgress = 0;
+      this.loading = true;
+      this.impl.src = newVal;
+    }
+  }]);
+
+  return QtWebView_WebView;
+}(QtQuick_Item);
+
+QtWebView_WebView.versions = /^1\./;
+QtWebView_WebView.properties = {
+  canGoBack: "bool", // TODO
+  canGoForward: "bool", // TODO
+  loadProgress: "int",
+  loading: "bool",
+  title: "string",
+  url: "url"
+};
+QtWebView_WebView.signals = {
+  /* // TODO
+  loadingChanged: [
+    { type: "WebViewLoadRequest", name: "loadRequest" }
+  ]
+  */
+};
+
+QmlWeb.registerQmlType(QtWebView_WebView);
+
+// eslint-disable-next-line no-undef
+
+var QtWebEngine_WebEngineView = function (_QtWebView_WebView) {
+  _inherits(QtWebEngine_WebEngineView, _QtWebView_WebView);
+
+  function QtWebEngine_WebEngineView() {
+    _classCallCheck(this, QtWebEngine_WebEngineView);
+
+    return _possibleConstructorReturn(this, (QtWebEngine_WebEngineView.__proto__ || Object.getPrototypeOf(QtWebEngine_WebEngineView)).apply(this, arguments));
+  }
+
+  return QtWebEngine_WebEngineView;
+}(QtWebView_WebView);
+
+QtWebEngine_WebEngineView.versions = /^5\./;
+QtWebEngine_WebEngineView.properties = {
+  // TODO
+};
+QtWebEngine_WebEngineView.signals = {
+  // TODO
+};
+
+QmlWeb.registerQmlType(QtWebEngine_WebEngineView);
+
+// eslint-disable-next-line no-undef
+
+var QtWebKit_WebView = function (_QtWebView_WebView2) {
+  _inherits(QtWebKit_WebView, _QtWebView_WebView2);
+
+  function QtWebKit_WebView() {
+    _classCallCheck(this, QtWebKit_WebView);
+
+    return _possibleConstructorReturn(this, (QtWebKit_WebView.__proto__ || Object.getPrototypeOf(QtWebKit_WebView)).apply(this, arguments));
+  }
+
+  return QtWebKit_WebView;
+}(QtWebView_WebView);
+
+QtWebKit_WebView.versions = /^3\./;
+QtWebKit_WebView.enums = {
+  WebView: {
+    // ErrorDomain
+    NoErrorDomain: 0, InternalErrorDomain: 1, NetworkErrorDomain: 2,
+    HttpErrorDomain: 3, DownloadErrorDomain: 4,
+
+    // LoadStatus
+    LoadStartedStatus: 0, LoadSucceededStatus: 2, LoadFailedStatus: 3,
+
+    // NavigationRequestAction
+    AcceptRequest: 0, IgnoreRequest: 255,
+
+    // NavigationType
+    LinkClickedNavigation: 0, FormSubmittedNavigation: 1,
+    BackForwardNavigation: 2, ReloadNavigation: 3,
+    FormResubmittedNavigation: 4, OtherNavigation: 5
+  }
+};
+QtWebKit_WebView.properties = {
+  icon: "url"
+};
+QtWebKit_WebView.signals = {
+  navigationRequested: [{ type: "var", name: "request" }],
+  linkHovered: [{ type: "url", name: "hoveredUrl" }, { type: "string", name: "hoveredTitle" }]
+};
+
+QmlWeb.registerQmlType(QtWebKit_WebView);
 }(typeof global != "undefined" ? global : window));
+
+
 
 //# sourceMappingURL=qt.js.map
