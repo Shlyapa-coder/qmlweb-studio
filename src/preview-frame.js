@@ -256,6 +256,109 @@ export function createPreviewDocument(
       return scale;
     }
 
+    function numberOrUndefined(value) {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : undefined;
+    }
+
+    function extractLocation(error) {
+      const hashLocation = error && error.hash && error.hash.loc
+        ? error.hash.loc
+        : null;
+
+      const location = error && error.loc
+        ? error.loc
+        : hashLocation;
+
+      let line =
+        numberOrUndefined(error && error.lineNumber) ??
+        numberOrUndefined(error && error.line) ??
+        numberOrUndefined(location && location.first_line) ??
+        numberOrUndefined(location && location.line);
+
+      let column =
+        numberOrUndefined(error && error.columnNumber) ??
+        numberOrUndefined(error && error.column) ??
+        numberOrUndefined(location && location.first_column) ??
+        numberOrUndefined(location && location.column);
+
+      const rawMessage = formatValue(error);
+      const lineMatch =
+        rawMessage.match(/line\\s+(\\d+)/i) ||
+        rawMessage.match(/:(\\d+):(\\d+)/);
+
+      if (!Number.isFinite(line) && lineMatch) {
+        line = Number(lineMatch[1]);
+      }
+
+      if (
+        !Number.isFinite(column) &&
+        lineMatch &&
+        lineMatch[2] !== undefined
+      ) {
+        column = Number(lineMatch[2]);
+      }
+
+      if (
+        hashLocation &&
+        Number.isFinite(line) &&
+        line === hashLocation.first_line
+      ) {
+        line += 1;
+      }
+
+      if (
+        hashLocation &&
+        Number.isFinite(column) &&
+        column === hashLocation.first_column
+      ) {
+        column += 1;
+      }
+
+      return { line, column };
+    }
+
+    function cleanDiagnosticMessage(error) {
+      const raw =
+        error && typeof error.message === "string"
+          ? error.message
+          : formatValue(error);
+
+      return raw
+        .replace(/^Error:\\s*/i, "")
+        .split("\\n")
+        .find(line => line.trim().length > 0)
+        ?.trim() || "Ошибка разбора QML";
+    }
+
+    function validateQmlFiles() {
+      const items = [];
+
+      for (const [fileName, source] of Object.entries(projectFiles)) {
+        if (!fileName.endsWith(".qml")) {
+          continue;
+        }
+
+        try {
+          QmlWeb.parseQML(source, virtualBase + fileName);
+        } catch (error) {
+          const location = extractLocation(error);
+
+          items.push({
+            severity: "error",
+            fileName,
+            line: location.line,
+            column: location.column,
+            message: cleanDiagnosticMessage(error),
+            details: formatValue(error)
+          });
+        }
+      }
+
+      send("diagnostics", { items });
+      return items;
+    }
+
     function registerVirtualFiles() {
       QmlWeb.urlContentCache = QmlWeb.urlContentCache || {};
 
@@ -277,6 +380,20 @@ export function createPreviewDocument(
         }
 
         registerVirtualFiles();
+
+        const diagnostics = validateQmlFiles();
+
+        if (diagnostics.length > 0) {
+          const loading = document.getElementById("loading");
+
+          if (loading) {
+            loading.textContent = "Найдены ошибки QML";
+          }
+
+          throw new Error(
+            "Синтаксических ошибок: " + diagnostics.length
+          );
+        }
 
         const root = document.getElementById("qml-root");
         const engine = new QmlWeb.QMLEngine(root);

@@ -91,6 +91,40 @@ Rectangle {
 }`
     }
   },
+
+  brokenComponent: {
+    name: "Ошибка в Card.qml",
+    note: "Проверяет диагностику по файлам и переход к строке ошибки.",
+    files: {
+      "Main.qml": `import QtQuick 2.0
+import "."
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#0f172a"
+
+    BrokenCard {
+        anchors.centerIn: parent
+    }
+}`,
+      "BrokenCard.qml": `import QtQuick 2.0
+
+Rectangle {
+    width: 320
+    height: 180
+    radius: 18
+    color: "#172033"
+
+    Text {
+        text: "В этом файле нет закрывающей скобки"
+        color: "white"
+        anchors.centerIn: parent
+    }
+`
+    }
+  },
+
   basic: {
     name: "Базовый пример",
     note: "Явные координаты, биндинг свойства и MouseArea.",

@@ -322,3 +322,70 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
 #project-file-input {
   display: none;
 }
+
+
+/* v0.8: QML diagnostics */
+.problems-panel {
+  overflow: hidden;
+  border: 1px solid #20293a;
+  border-radius: 16px;
+  background: #0a1019;
+}
+
+.problems-list {
+  display: grid;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.problem-empty {
+  padding: 16px 18px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.problem-item {
+  display: grid;
+  grid-template-columns: minmax(130px, 220px) minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid #182233;
+  padding: 12px 18px;
+  color: #cbd5e1;
+  background: transparent;
+  text-align: left;
+}
+
+.problem-item:first-child {
+  border-top: 0;
+}
+
+.problem-item:hover {
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.problem-location {
+  overflow: hidden;
+  color: #fca5a5;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.problem-message {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .problem-item {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+}

@@ -108,6 +108,17 @@ app.innerHTML = `
       </article>
     </section>
 
+    <section class="problems-panel">
+      <div class="panel-header">
+        <span>Problems</span>
+        <span id="problems-count" class="status">0</span>
+      </div>
+
+      <div id="problems-list" class="problems-list">
+        <div class="problem-empty">Ошибок нет.</div>
+      </div>
+    </section>
+
     <section class="console-panel">
       <div class="panel-header">
         <span>Runtime</span>
@@ -140,6 +151,8 @@ const deleteFileButton = document.querySelector("#delete-file");
 const importButton = document.querySelector("#import-button");
 const exportButton = document.querySelector("#export-button");
 const projectFileInput = document.querySelector("#project-file-input");
+const problemsList = document.querySelector("#problems-list");
+const problemsCount = document.querySelector("#problems-count");
 
 let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
 if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
@@ -181,6 +194,7 @@ function readStoredProject() {
 
 let projectFiles = readStoredProject();
 let activeFile = localStorage.getItem(ACTIVE_FILE_KEY) || "Main.qml";
+let diagnostics = [];
 
 if (typeof projectFiles[activeFile] !== "string") {
   activeFile = "Main.qml";
@@ -356,6 +370,89 @@ function renderEditor() {
   editor.value = projectFiles[activeFile] || "";
   deleteFileButton.disabled = activeFile === "Main.qml";
   renderFileList();
+}
+
+function setEditorSelection(line = 1, column = 1) {
+  const lines = editor.value.split("\n");
+  const safeLine = Math.max(1, Math.min(line, lines.length));
+  const lineStart = lines
+    .slice(0, safeLine - 1)
+    .reduce((total, current) => total + current.length + 1, 0);
+
+  const safeColumn = Math.max(
+    1,
+    Math.min(column, (lines[safeLine - 1] || "").length + 1)
+  );
+
+  const offset = lineStart + safeColumn - 1;
+
+  editor.focus();
+  editor.setSelectionRange(offset, offset);
+  editor.scrollTop = Math.max(0, (safeLine - 4) * 24);
+}
+
+function openDiagnostic(diagnostic) {
+  if (typeof projectFiles[diagnostic.fileName] !== "string") {
+    return;
+  }
+
+  saveActiveFile();
+  activeFile = diagnostic.fileName;
+  persistProject();
+  renderEditor();
+
+  requestAnimationFrame(() => {
+    setEditorSelection(
+      Number.isFinite(diagnostic.line) ? diagnostic.line : 1,
+      Number.isFinite(diagnostic.column) ? diagnostic.column : 1
+    );
+  });
+}
+
+function renderDiagnostics(items = []) {
+  diagnostics = Array.isArray(items) ? items : [];
+  problemsCount.textContent = String(diagnostics.length);
+  problemsCount.className =
+    diagnostics.length > 0
+      ? "status status-error"
+      : "status status-ready";
+
+  problemsList.innerHTML = "";
+
+  if (diagnostics.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "problem-empty";
+    empty.textContent = "Ошибок нет.";
+    problemsList.appendChild(empty);
+    return;
+  }
+
+  diagnostics.forEach(diagnostic => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "problem-item";
+
+    const location = [
+      diagnostic.fileName || "Неизвестный файл",
+      Number.isFinite(diagnostic.line) ? diagnostic.line : null,
+      Number.isFinite(diagnostic.column) ? diagnostic.column : null
+    ]
+      .filter(value => value !== null && value !== undefined)
+      .join(":");
+
+    const locationElement = document.createElement("span");
+    locationElement.className = "problem-location";
+    locationElement.textContent = location;
+
+    const messageElement = document.createElement("span");
+    messageElement.className = "problem-message";
+    messageElement.textContent =
+      diagnostic.message || "Неизвестная ошибка QML";
+
+    item.append(locationElement, messageElement);
+    item.addEventListener("click", () => openDiagnostic(diagnostic));
+    problemsList.appendChild(item);
+  });
 }
 
 function saveActiveFile() {
@@ -544,8 +641,9 @@ function runPreview() {
     return;
   }
 
-  setRuntimeState("Запуск…", "loading");
+  setRuntimeState("Проверка…", "loading");
   clearConsole();
+  renderDiagnostics([]);
 
   const fileCount = Object.keys(projectFiles).length;
   appendConsole(`Создаётся QML runtime · файлов: ${fileCount}…`);
@@ -567,6 +665,14 @@ window.addEventListener("message", event => {
 
   if (!data || data.source !== "qmlweb-preview") {
     return;
+  }
+
+  if (data.type === "diagnostics") {
+    renderDiagnostics(data.items || []);
+
+    if ((data.items || []).length > 0) {
+      setRuntimeState("Ошибка", "error");
+    }
   }
 
   if (data.type === "ready") {
@@ -631,6 +737,7 @@ projectFileInput.addEventListener("change", async () => {
   } catch (error) {
     setRuntimeState("Ошибка", "error");
     clearConsole();
+    renderDiagnostics([]);
     appendConsole(
       error instanceof Error ? error.message : String(error),
       "error"
