@@ -1,0 +1,220 @@
+export const examples = {
+  basic: {
+    name: "Базовый пример",
+    note: "Явные координаты, биндинг свойства и MouseArea.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#111827"
+    radius: 24
+
+    property int clickCount: 0
+
+    Text {
+        x: 130
+        y: 60
+        width: 300
+        text: "QML работает в браузере"
+        color: "white"
+        font.pointSize: 20
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Text {
+        x: 180
+        y: 120
+        width: 200
+        text: "Нажатий: " + clickCount
+        color: "#93c5fd"
+        font.pointSize: 16
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Rectangle {
+        x: 185
+        y: 180
+        width: 190
+        height: 48
+        radius: 12
+        color: mouseArea.pressed ? "#1d4ed8" : "#2563eb"
+
+        Text {
+            x: 0
+            y: 12
+            width: 190
+            text: "Нажми"
+            color: "white"
+            font.pointSize: 14
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        MouseArea {
+            id: mouseArea
+            anchors.fill: parent
+            onClicked: clickCount = clickCount + 1
+        }
+    }
+}`
+  },
+
+  anchors: {
+    name: "Проверка anchors",
+    note: "Показывает centerIn и horizontalCenter — будущий regression-тест.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#0f172a"
+
+    Rectangle {
+        width: 360
+        height: 220
+        radius: 22
+        color: "#172033"
+        anchors.centerIn: parent
+
+        Text {
+            text: "anchors.centerIn"
+            color: "white"
+            font.pointSize: 18
+            anchors.centerIn: parent
+        }
+
+        Rectangle {
+            width: 180
+            height: 6
+            color: "#3b82f6"
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 162
+        }
+    }
+}`
+  },
+
+  pixelSize: {
+    name: "Проверка font.pixelSize",
+    note: "Сравнивает pixelSize и pointSize в одном интерфейсе.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#111827"
+
+    Text {
+        x: 70
+        y: 70
+        width: 420
+        text: "font.pixelSize: 28"
+        color: "#f8fafc"
+        font.pixelSize: 28
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Text {
+        x: 70
+        y: 150
+        width: 420
+        text: "font.pointSize: 21"
+        color: "#93c5fd"
+        font.pointSize: 21
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Rectangle {
+        x: 70
+        y: 235
+        width: 420
+        height: 2
+        color: "#334155"
+    }
+}`
+  },
+
+  binding: {
+    name: "Проверка биндингов",
+    note: "Ширина полосы и текст реактивно зависят от value.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#0b1020"
+
+    property int value: 25
+
+    Text {
+        x: 80
+        y: 66
+        width: 400
+        text: "Значение: " + value + "%"
+        color: "white"
+        font.pointSize: 19
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Rectangle {
+        x: 80
+        y: 135
+        width: 400
+        height: 28
+        radius: 14
+        color: "#1e293b"
+
+        Rectangle {
+            width: parent.width * value / 100
+            height: parent.height
+            radius: 14
+            color: "#22c55e"
+        }
+    }
+
+    Rectangle {
+        x: 180
+        y: 215
+        width: 200
+        height: 48
+        radius: 12
+        color: "#2563eb"
+
+        Text {
+            x: 0
+            y: 12
+            width: 200
+            text: "Увеличить"
+            color: "white"
+            font.pointSize: 14
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: value = value >= 100 ? 0 : value + 25
+        }
+    }
+}`
+  },
+
+  syntaxError: {
+    name: "Проверка ошибки",
+    note: "Намеренно сломанный QML для проверки Runtime-консоли.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#111827"
+
+    Text {
+        text: "Здесь отсутствует закрывающая скобка"
+        color: "white"
+        anchors.centerIn: parent
+    }
+`
+  }
+};
+
+export const defaultExampleId = "basic";

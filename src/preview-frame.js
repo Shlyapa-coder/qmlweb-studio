@@ -33,7 +33,7 @@ export function createPreviewDocument(qmlSource) {
       place-items: center;
       font: 500 14px system-ui, sans-serif;
       color: #475569;
-      background: rgba(248, 250, 252, 0.9);
+      background: rgba(248, 250, 252, 0.92);
       z-index: 10;
     }
   </style>
@@ -45,25 +45,39 @@ export function createPreviewDocument(qmlSource) {
     const qmlSource = ${encodedSource};
     const send = (type, payload = {}) => parent.postMessage({ source: "qmlweb-preview", type, ...payload }, "*");
 
-    function formatError(error) {
-      if (error instanceof Error) return error.stack || error.message;
-      return String(error);
+    function formatValue(value) {
+      if (value instanceof Error) return value.stack || value.message;
+      if (typeof value === "object") {
+        try { return JSON.stringify(value); } catch (_) { return String(value); }
+      }
+      return String(value);
     }
 
-    window.addEventListener("error", event => send("error", { message: formatError(event.error || event.message) }));
-    window.addEventListener("unhandledrejection", event => send("error", { message: formatError(event.reason) }));
+    function sendLog(level, args) {
+      send("log", { level, message: args.map(formatValue).join(" ") });
+    }
 
-    const originalError = console.error.bind(console);
-    console.error = (...args) => {
-      originalError(...args);
-      send("error", { message: args.map(formatError).join(" ") });
-    };
+    window.addEventListener("error", event => {
+      send("error", { message: formatValue(event.error || event.message) });
+    });
+
+    window.addEventListener("unhandledrejection", event => {
+      send("error", { message: formatValue(event.reason) });
+    });
+
+    for (const level of ["log", "warn", "error"]) {
+      const original = console[level].bind(console);
+      console[level] = (...args) => {
+        original(...args);
+        sendLog(level, args);
+      };
+    }
 
     function loadScript(src) {
       return new Promise((resolve, reject) => {
         const script = document.createElement("script");
         script.src = src;
-        script.onload = resolve;
+        script.onload = () => resolve(src);
         script.onerror = () => reject(new Error("Не удалось загрузить " + src));
         document.head.appendChild(script);
       });
@@ -71,28 +85,31 @@ export function createPreviewDocument(qmlSource) {
 
     async function loadEngine() {
       try {
-        await loadScript(${JSON.stringify(LOCAL_ENGINE)});
+        return await loadScript(${JSON.stringify(LOCAL_ENGINE)});
       } catch (_) {
-        await loadScript(${JSON.stringify(CDN_ENGINE)});
+        return await loadScript(${JSON.stringify(CDN_ENGINE)});
       }
     }
 
     async function run() {
       try {
-        await loadEngine();
-        if (!window.QmlWeb?.QMLEngine) throw new Error("QmlWeb.QMLEngine не найден");
+        const engineSource = await loadEngine();
+        if (!window.QmlWeb || !window.QmlWeb.QMLEngine) {
+          throw new Error("QmlWeb.QMLEngine не найден");
+        }
 
         const root = document.getElementById("qml-root");
         const engine = new QmlWeb.QMLEngine(root);
         engine.loadQML(qmlSource, undefined, "Main.qml");
         engine.start();
 
-        document.getElementById("loading").remove();
-        send("ready");
+        const loading = document.getElementById("loading");
+        if (loading) loading.remove();
+        send("ready", { engineSource });
       } catch (error) {
         const loading = document.getElementById("loading");
         if (loading) loading.textContent = "Ошибка запуска";
-        send("error", { message: formatError(error) });
+        send("error", { message: formatValue(error) });
       }
     }
 

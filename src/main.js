@@ -1,22 +1,40 @@
 import "./style.css";
-import { sampleQml } from "./sample.js";
 import { createPreviewDocument } from "./preview-frame.js";
+import { examples, defaultExampleId } from "./examples.js";
 
 const STORAGE_KEY = "qmlweb-studio-source";
+const EXAMPLE_KEY = "qmlweb-studio-example";
+const AUTO_RUN_KEY = "qmlweb-studio-auto-run";
 const app = document.querySelector("#app");
+
+const exampleOptions = Object.entries(examples)
+  .map(([id, example]) => `<option value="${id}">${example.name}</option>`)
+  .join("");
 
 app.innerHTML = `
   <main class="studio">
     <header class="topbar">
       <div>
-        <div class="eyebrow">QMLWEB 2.0 · MVP</div>
+        <div class="eyebrow">QMLWEB 2.0 · COMPATIBILITY LAB</div>
         <h1>QML Web Studio</h1>
       </div>
-      <div class="actions">
-        <button id="reset-button" class="button button-secondary" type="button">Сбросить</button>
-        <button id="run-button" class="button button-primary" type="button">Запустить</button>
+      <div class="toolbar">
+        <label class="field">
+          <span>Тест</span>
+          <select id="example-select">${exampleOptions}</select>
+        </label>
+        <label class="toggle">
+          <input id="auto-run" type="checkbox" />
+          <span>Автозапуск</span>
+        </label>
+        <div class="actions">
+          <button id="reset-button" class="button button-secondary" type="button">Сбросить</button>
+          <button id="run-button" class="button button-primary" type="button">Запустить</button>
+        </div>
       </div>
     </header>
+
+    <section class="test-note" id="test-note"></section>
 
     <section class="workspace">
       <article class="panel editor-panel">
@@ -54,10 +72,21 @@ const clearConsoleButton = document.querySelector("#clear-console");
 const consoleOutput = document.querySelector("#console-output");
 const runtimeState = document.querySelector("#runtime-state");
 const saveState = document.querySelector("#save-state");
+const exampleSelect = document.querySelector("#example-select");
+const testNote = document.querySelector("#test-note");
+const autoRun = document.querySelector("#auto-run");
 
-editor.value = localStorage.getItem(STORAGE_KEY) || sampleQml;
+let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
+if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
+
+exampleSelect.value = currentExampleId;
+autoRun.checked = localStorage.getItem(AUTO_RUN_KEY) === "true";
+editor.value = localStorage.getItem(STORAGE_KEY) || examples[currentExampleId].qml;
+updateTestNote();
 
 let saveTimer;
+let autoRunTimer;
+
 editor.addEventListener("input", () => {
   saveState.textContent = "Сохранение…";
   clearTimeout(saveTimer);
@@ -65,6 +94,11 @@ editor.addEventListener("input", () => {
     localStorage.setItem(STORAGE_KEY, editor.value);
     saveState.textContent = "Сохранено локально";
   }, 250);
+
+  if (autoRun.checked) {
+    clearTimeout(autoRunTimer);
+    autoRunTimer = setTimeout(runPreview, 700);
+  }
 });
 
 editor.addEventListener("keydown", event => {
@@ -82,45 +116,80 @@ editor.addEventListener("keydown", event => {
   }
 });
 
+exampleSelect.addEventListener("change", () => {
+  currentExampleId = exampleSelect.value;
+  localStorage.setItem(EXAMPLE_KEY, currentExampleId);
+  editor.value = examples[currentExampleId].qml;
+  localStorage.setItem(STORAGE_KEY, editor.value);
+  updateTestNote();
+  runPreview();
+});
+
+autoRun.addEventListener("change", () => {
+  localStorage.setItem(AUTO_RUN_KEY, String(autoRun.checked));
+});
+
+function updateTestNote() {
+  const example = examples[currentExampleId];
+  testNote.innerHTML = `<strong>${example.name}:</strong> ${example.note}`;
+}
+
 function setRuntimeState(label, kind) {
   runtimeState.textContent = label;
   runtimeState.className = `status status-${kind}`;
 }
 
-function writeConsole(message, isError = false) {
-  consoleOutput.textContent = message;
-  consoleOutput.classList.toggle("has-error", isError);
+function clearConsole() {
+  consoleOutput.textContent = "";
+  consoleOutput.classList.remove("has-error");
+}
+
+function appendConsole(message, level = "log") {
+  const prefix = level === "error" ? "[ERROR]" : level === "warn" ? "[WARN]" : "[LOG]";
+  const nextLine = `${prefix} ${message}`;
+  consoleOutput.textContent = consoleOutput.textContent
+    ? `${consoleOutput.textContent}\n${nextLine}`
+    : nextLine;
+  if (level === "error") consoleOutput.classList.add("has-error");
+  consoleOutput.scrollTop = consoleOutput.scrollHeight;
 }
 
 function runPreview() {
   setRuntimeState("Запуск…", "loading");
-  writeConsole("Создаётся новый изолированный QML runtime…");
+  clearConsole();
+  appendConsole("Создаётся новый изолированный QML runtime…");
   preview.srcdoc = createPreviewDocument(editor.value);
 }
 
 window.addEventListener("message", event => {
+  if (event.source !== preview.contentWindow) return;
+
   const data = event.data;
   if (!data || data.source !== "qmlweb-preview") return;
 
   if (data.type === "ready") {
     setRuntimeState("Работает", "ready");
-    const dimensions = data.size ? ` Размер: ${data.size.width}×${data.size.height}.` : "";
-    writeConsole(`QML успешно запущен.${dimensions}`);
+    const source = data.engineSource?.includes("/vendor/") ? "локальный runtime" : "CDN runtime";
+    appendConsole(`QML успешно запущен · ${source}.`);
+  }
+
+  if (data.type === "log") {
+    appendConsole(data.message || "", data.level || "log");
   }
 
   if (data.type === "error") {
     setRuntimeState("Ошибка", "error");
-    writeConsole(data.message || "Неизвестная ошибка QML", true);
+    appendConsole(data.message || "Неизвестная ошибка QML", "error");
   }
 });
 
 runButton.addEventListener("click", runPreview);
 resetButton.addEventListener("click", () => {
-  editor.value = sampleQml;
-  localStorage.setItem(STORAGE_KEY, sampleQml);
+  editor.value = examples[currentExampleId].qml;
+  localStorage.setItem(STORAGE_KEY, editor.value);
   saveState.textContent = "Сброшено";
   runPreview();
 });
-clearConsoleButton.addEventListener("click", () => writeConsole("Консоль очищена."));
+clearConsoleButton.addEventListener("click", clearConsole);
 
 runPreview();

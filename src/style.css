@@ -8,7 +8,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; }
-button, textarea { font: inherit; }
+button, textarea, select, input { font: inherit; }
 button { cursor: pointer; }
 
 .studio {
@@ -26,7 +26,7 @@ button { cursor: pointer; }
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
 }
 
 .eyebrow {
@@ -38,7 +38,36 @@ button { cursor: pointer; }
 }
 
 h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
+.toolbar { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .actions { display: flex; gap: 10px; }
+
+.field { display: grid; gap: 6px; color: #94a3b8; font-size: 11px; font-weight: 700; }
+.field select {
+  min-width: 210px;
+  height: 40px;
+  border: 1px solid #263041;
+  border-radius: 10px;
+  padding: 0 34px 0 12px;
+  color: #e2e8f0;
+  background: #111827;
+  outline: none;
+}
+.field select:focus { border-color: #3b82f6; }
+
+.toggle {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid #263041;
+  border-radius: 10px;
+  color: #cbd5e1;
+  background: #111827;
+  font-size: 12px;
+  font-weight: 700;
+}
+.toggle input { accent-color: #2563eb; }
 
 .button {
   border: 1px solid transparent;
@@ -50,6 +79,17 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
 .button-primary:hover { background: #1d4ed8; }
 .button-secondary { color: #cbd5e1; border-color: #263041; background: #111827; }
 .button-secondary:hover { background: #172033; }
+
+.test-note {
+  margin-bottom: 14px;
+  border: 1px solid #1e3a5f;
+  border-radius: 12px;
+  padding: 11px 14px;
+  color: #bfdbfe;
+  background: rgba(30, 58, 95, 0.24);
+  font-size: 12px;
+  line-height: 1.5;
+}
 
 .workspace {
   display: grid;
@@ -105,8 +145,8 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
 
 .console-panel { margin-top: 16px; }
 #console-output {
-  min-height: 76px;
-  max-height: 200px;
+  min-height: 90px;
+  max-height: 230px;
   overflow: auto;
   margin: 0;
   padding: 16px;
@@ -119,10 +159,13 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
 .text-button { border: 0; padding: 5px 0; color: #94a3b8; background: transparent; font-size: 12px; }
 .text-button:hover { color: white; }
 
+@media (max-width: 1050px) {
+  .topbar { align-items: stretch; flex-direction: column; }
+  .toolbar { justify-content: flex-start; }
+}
+
 @media (max-width: 900px) {
   .studio { padding: 18px; }
-  .topbar { align-items: stretch; flex-direction: column; }
-  .actions { justify-content: flex-end; }
   .workspace { grid-template-columns: 1fr; }
   #editor, #preview { min-height: 460px; }
 }
