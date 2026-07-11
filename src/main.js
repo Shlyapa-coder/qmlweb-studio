@@ -8,6 +8,7 @@ import { lintGutter, setDiagnostics } from "@codemirror/lint";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { createPreviewDocument } from "./preview-frame.js";
 import { examples, defaultExampleId } from "./examples.js";
+import JSZip from "jszip";
 
 const PROJECT_KEY = "qmlweb-studio-project-files-v2";
 const ACTIVE_FILE_KEY = "qmlweb-studio-active-file";
@@ -70,7 +71,8 @@ app.innerHTML = `
 
         <div class="actions">
           <button id="import-button" class="button button-secondary" type="button">Импорт</button>
-          <button id="export-button" class="button button-secondary" type="button">Экспорт</button>
+          <button id="export-button" class="button button-secondary" type="button">Экспорт проекта</button>
+          <button id="export-web-button" class="button button-secondary" type="button">Экспорт сайта</button>
           <button id="reset-button" class="button button-secondary" type="button">Сбросить</button>
           <button id="run-button" class="button button-primary" type="button">Запустить</button>
           <input id="project-file-input" type="file" accept=".qmlweb.json,application/json" hidden />
@@ -165,6 +167,7 @@ const addFileButton = document.querySelector("#add-file");
 const deleteFileButton = document.querySelector("#delete-file");
 const importButton = document.querySelector("#import-button");
 const exportButton = document.querySelector("#export-button");
+const exportWebButton = document.querySelector("#export-web-button");
 const projectFileInput = document.querySelector("#project-file-input");
 const problemsList = document.querySelector("#problems-list");
 const problemsCount = document.querySelector("#problems-count");
@@ -510,6 +513,182 @@ function downloadProject() {
 
   setTimeout(() => URL.revokeObjectURL(url), 0);
   appendConsole("Проект экспортирован.");
+}
+
+function escapeInlineScript(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+function buildStandaloneIndex(manifest) {
+  const files = JSON.stringify(manifest.files).replace(/</g, "\\u003c");
+  const viewport = manifest.viewport || { width: 560, height: 360 };
+
+  return `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${manifest.name}</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    html, body {
+      width: 100%;
+      min-height: 100%;
+      margin: 0;
+      background: #0b1020;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+
+    #qml-root {
+      position: relative;
+      width: ${viewport.width}px;
+      height: ${viewport.height}px;
+    }
+
+    #loading {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: #cbd5e1;
+      background: #0b1020;
+      font: 600 15px system-ui, sans-serif;
+      z-index: 10;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="loading">Загрузка QML-приложения…</div>
+  <div id="qml-root"></div>
+
+  <script src="./vendor/qt.js"><\/script>
+
+  <script>
+    const projectFiles = ${files};
+    const entryFile = ${escapeInlineScript(manifest.entryFile || "Main.qml")};
+    const virtualBase = "https://qmlweb.local/export/";
+
+    function createQmldir(files) {
+      return Object.keys(files)
+        .filter(fileName => {
+          if (fileName.includes("/")) return false;
+          if (fileName === "Main.qml") return false;
+          return /^[A-Z][A-Za-z0-9_]*\\.qml$/.test(fileName);
+        })
+        .map(fileName => {
+          const componentName = fileName.slice(0, -4);
+          return componentName + " 1.0 " + fileName;
+        })
+        .join("\\n");
+    }
+
+    function registerFiles() {
+      QmlWeb.urlContentCache = QmlWeb.urlContentCache || {};
+      const files = { ...projectFiles };
+
+      if (!files.qmldir) {
+        const generatedQmldir = createQmldir(files);
+        if (generatedQmldir) files.qmldir = generatedQmldir;
+      }
+
+      for (const [fileName, source] of Object.entries(files)) {
+        QmlWeb.urlContentCache[virtualBase + fileName] = source;
+      }
+    }
+
+    try {
+      if (!window.QmlWeb || !window.QmlWeb.QMLEngine) {
+        throw new Error("QmlWeb не загрузился");
+      }
+
+      registerFiles();
+      const root = document.getElementById("qml-root");
+      const engine = new QmlWeb.QMLEngine(root);
+      engine.loadFile(virtualBase + entryFile);
+      document.getElementById("loading")?.remove();
+    } catch (error) {
+      const loading = document.getElementById("loading");
+      if (loading) {
+        loading.textContent = "Ошибка запуска: " + (error?.message || String(error));
+      }
+      console.error(error);
+    }
+  <\/script>
+</body>
+</html>`;
+}
+
+async function fetchRuntimeFile(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`Не удалось загрузить ${path}`);
+  return response.text();
+}
+
+async function exportStandaloneWebApp() {
+  saveActiveFile();
+  setRuntimeState("Экспорт…", "loading");
+  appendConsole("Подготавливается standalone web-архив…");
+
+  try {
+    const manifest = createProjectManifest();
+    const [qtRuntime, parserRuntime] = await Promise.all([
+      fetchRuntimeFile("/vendor/qt.js"),
+      fetchRuntimeFile("/vendor/qmlweb.parser.js")
+    ]);
+
+    const archive = new JSZip();
+    archive.file("index.html", buildStandaloneIndex(manifest));
+    archive.file("project.qmlweb.json", JSON.stringify(manifest, null, 2));
+    archive.file("vendor/qt.js", qtRuntime);
+    archive.file("vendor/qmlweb.parser.js", parserRuntime);
+
+    const qmlFolder = archive.folder("qml");
+    for (const [fileName, source] of Object.entries(projectFiles)) {
+      qmlFolder.file(fileName, source);
+    }
+
+    archive.file(
+      "README.txt",
+      [
+        "QML Web Studio standalone export",
+        "",
+        "Для локального запуска нужен HTTP-сервер.",
+        "",
+        "python3 -m http.server 8080",
+        "",
+        "Затем откройте http://localhost:8080"
+      ].join("\\n")
+    );
+
+    const blob = await archive.generateAsync({
+      type: "blob",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 }
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${manifest.name}-web.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+
+    setRuntimeState("Работает", "ready");
+    appendConsole("Standalone web-архив экспортирован.");
+  } catch (error) {
+    setRuntimeState("Ошибка", "error");
+    appendConsole(error instanceof Error ? error.message : String(error), "error");
+  }
 }
 
 function validateImportedManifest(manifest) {
@@ -1044,6 +1223,7 @@ resetButton.addEventListener("click", () => {
 
 
 exportButton.addEventListener("click", downloadProject);
+exportWebButton.addEventListener("click", exportStandaloneWebApp);
 
 importButton.addEventListener("click", () => {
   projectFileInput.value = "";

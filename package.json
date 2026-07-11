@@ -20,6 +20,7 @@
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.43.6",
     "codemirror": "^6.0.2",
+    "jszip": "^3.10.1",
     "qmlweb": "^0.2.0"
   }
 }
