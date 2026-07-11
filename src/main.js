@@ -55,8 +55,11 @@ app.innerHTML = `
         </label>
 
         <div class="actions">
+          <button id="import-button" class="button button-secondary" type="button">Импорт</button>
+          <button id="export-button" class="button button-secondary" type="button">Экспорт</button>
           <button id="reset-button" class="button button-secondary" type="button">Сбросить</button>
           <button id="run-button" class="button button-primary" type="button">Запустить</button>
+          <input id="project-file-input" type="file" accept=".qmlweb.json,application/json" hidden />
         </div>
       </div>
     </header>
@@ -134,6 +137,9 @@ const activeFileLabel = document.querySelector("#active-file-label");
 const fileList = document.querySelector("#file-list");
 const addFileButton = document.querySelector("#add-file");
 const deleteFileButton = document.querySelector("#delete-file");
+const importButton = document.querySelector("#import-button");
+const exportButton = document.querySelector("#export-button");
+const projectFileInput = document.querySelector("#project-file-input");
 
 let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
 if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
@@ -192,6 +198,125 @@ let autoRunTimer;
 function persistProject() {
   localStorage.setItem(PROJECT_KEY, JSON.stringify(projectFiles));
   localStorage.setItem(ACTIVE_FILE_KEY, activeFile);
+}
+
+function createProjectManifest() {
+  const viewport = getViewport();
+
+  return {
+    format: "qmlweb-studio-project",
+    version: 1,
+    name: "qmlweb-project",
+    entryFile: "Main.qml",
+    activeFile,
+    viewport,
+    fitPreview: fitPreview.checked,
+    files: cloneFiles(projectFiles)
+  };
+}
+
+function downloadProject() {
+  saveActiveFile();
+
+  const manifest = createProjectManifest();
+  const blob = new Blob(
+    [JSON.stringify(manifest, null, 2)],
+    { type: "application/json" }
+  );
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = `${manifest.name}.qmlweb.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  appendConsole("Проект экспортирован.");
+}
+
+function validateImportedManifest(manifest) {
+  if (!manifest || typeof manifest !== "object") {
+    throw new Error("Файл проекта имеет неверный формат.");
+  }
+
+  if (manifest.format !== "qmlweb-studio-project") {
+    throw new Error("Это не проект QML Web Studio.");
+  }
+
+  if (!manifest.files || typeof manifest.files !== "object") {
+    throw new Error("В проекте отсутствует список файлов.");
+  }
+
+  if (typeof manifest.files["Main.qml"] !== "string") {
+    throw new Error("В проекте отсутствует Main.qml.");
+  }
+
+  for (const [fileName, source] of Object.entries(manifest.files)) {
+    if (!validateFileName(fileName)) {
+      throw new Error(`Недопустимое имя файла: ${fileName}`);
+    }
+
+    if (typeof source !== "string") {
+      throw new Error(`Содержимое ${fileName} должно быть текстом.`);
+    }
+  }
+
+  return manifest;
+}
+
+async function importProjectFile(file) {
+  const text = await file.text();
+  const manifest = validateImportedManifest(JSON.parse(text));
+
+  projectFiles = cloneFiles(manifest.files);
+
+  activeFile =
+    typeof manifest.activeFile === "string" &&
+    typeof projectFiles[manifest.activeFile] === "string"
+      ? manifest.activeFile
+      : "Main.qml";
+
+  if (manifest.viewport && typeof manifest.viewport === "object") {
+    viewportWidth.value = String(
+      clampViewportValue(manifest.viewport.width, 560)
+    );
+
+    viewportHeight.value = String(
+      clampViewportValue(manifest.viewport.height, 360)
+    );
+  }
+
+  if (typeof manifest.fitPreview === "boolean") {
+    fitPreview.checked = manifest.fitPreview;
+  }
+
+  persistProject();
+
+  localStorage.setItem(
+    VIEWPORT_WIDTH_KEY,
+    viewportWidth.value
+  );
+
+  localStorage.setItem(
+    VIEWPORT_HEIGHT_KEY,
+    viewportHeight.value
+  );
+
+  localStorage.setItem(
+    FIT_PREVIEW_KEY,
+    String(fitPreview.checked)
+  );
+
+  renderEditor();
+  saveState.textContent = "Проект импортирован";
+  clearConsole();
+  appendConsole(
+    `Проект импортирован · файлов: ${Object.keys(projectFiles).length}.`
+  );
+  runPreview();
 }
 
 function updateTestNote() {
@@ -484,6 +609,33 @@ resetButton.addEventListener("click", () => {
   resetProjectFromExample();
   saveState.textContent = "Проект сброшен";
   runPreview();
+});
+
+
+exportButton.addEventListener("click", downloadProject);
+
+importButton.addEventListener("click", () => {
+  projectFileInput.value = "";
+  projectFileInput.click();
+});
+
+projectFileInput.addEventListener("change", async () => {
+  const [file] = projectFileInput.files || [];
+
+  if (!file) {
+    return;
+  }
+
+  try {
+    await importProjectFile(file);
+  } catch (error) {
+    setRuntimeState("Ошибка", "error");
+    clearConsole();
+    appendConsole(
+      error instanceof Error ? error.message : String(error),
+      "error"
+    );
+  }
 });
 
 clearConsoleButton.addEventListener("click", clearConsole);

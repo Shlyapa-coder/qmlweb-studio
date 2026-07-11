@@ -312,3 +312,13 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
     grid-template-columns: 130px minmax(0, 1fr);
   }
 }
+
+
+/* v0.7: импорт и экспорт проекта */
+.actions {
+  flex-wrap: wrap;
+}
+
+#project-file-input {
+  display: none;
+}
