@@ -2,12 +2,14 @@ import "./style.css";
 import { createPreviewDocument } from "./preview-frame.js";
 import { examples, defaultExampleId } from "./examples.js";
 
-const STORAGE_KEY = "qmlweb-studio-source";
+const PROJECT_KEY = "qmlweb-studio-project-files-v2";
+const ACTIVE_FILE_KEY = "qmlweb-studio-active-file";
 const EXAMPLE_KEY = "qmlweb-studio-example";
 const AUTO_RUN_KEY = "qmlweb-studio-auto-run";
 const VIEWPORT_WIDTH_KEY = "qmlweb-studio-viewport-width";
 const VIEWPORT_HEIGHT_KEY = "qmlweb-studio-viewport-height";
 const FIT_PREVIEW_KEY = "qmlweb-studio-fit-preview";
+
 const app = document.querySelector("#app");
 
 const exampleOptions = Object.entries(examples)
@@ -18,33 +20,40 @@ app.innerHTML = `
   <main class="studio">
     <header class="topbar">
       <div>
-        <div class="eyebrow">QMLWEB 2.0 · COMPATIBILITY LAB</div>
+        <div class="eyebrow">QMLWEB 2.0 · PROJECT WORKSPACE</div>
         <h1>QML Web Studio</h1>
       </div>
+
       <div class="toolbar">
         <label class="field">
-          <span>Тест</span>
+          <span>Пример</span>
           <select id="example-select">${exampleOptions}</select>
         </label>
+
         <div class="viewport-fields" aria-label="Размер QML viewport">
           <label class="field field-compact">
             <span>Ширина</span>
             <input id="viewport-width" type="number" min="100" max="2000" step="10" />
           </label>
+
           <span class="viewport-separator">×</span>
+
           <label class="field field-compact">
             <span>Высота</span>
             <input id="viewport-height" type="number" min="100" max="2000" step="10" />
           </label>
         </div>
+
         <label class="toggle">
           <input id="fit-preview" type="checkbox" />
           <span>Вписать</span>
         </label>
+
         <label class="toggle">
           <input id="auto-run" type="checkbox" />
           <span>Автозапуск</span>
         </label>
+
         <div class="actions">
           <button id="reset-button" class="button button-secondary" type="button">Сбросить</button>
           <button id="run-button" class="button button-primary" type="button">Запустить</button>
@@ -57,10 +66,29 @@ app.innerHTML = `
     <section class="workspace">
       <article class="panel editor-panel">
         <div class="panel-header">
-          <span>Main.qml</span>
+          <span id="active-file-label">Main.qml</span>
           <span id="save-state" class="status">Сохранено локально</span>
         </div>
-        <textarea id="editor" aria-label="Редактор QML" spellcheck="false"></textarea>
+
+        <div class="editor-workspace">
+          <aside class="file-sidebar">
+            <div class="file-sidebar-header">
+              <span>Файлы</span>
+              <div class="file-actions">
+                <button id="add-file" class="icon-button" type="button" title="Добавить QML-файл">+</button>
+                <button id="delete-file" class="icon-button icon-button-danger" type="button" title="Удалить файл">−</button>
+              </div>
+            </div>
+
+            <div id="file-list" class="file-list"></div>
+
+            <div class="file-sidebar-note">
+              qmldir создаётся автоматически.
+            </div>
+          </aside>
+
+          <textarea id="editor" aria-label="Редактор QML" spellcheck="false"></textarea>
+        </div>
       </article>
 
       <article class="panel preview-panel">
@@ -68,7 +96,12 @@ app.innerHTML = `
           <span>Preview</span>
           <span id="runtime-state" class="status status-idle">Ожидание</span>
         </div>
-        <iframe id="preview" title="QML preview" sandbox="allow-scripts allow-same-origin"></iframe>
+
+        <iframe
+          id="preview"
+          title="QML preview"
+          sandbox="allow-scripts allow-same-origin"
+        ></iframe>
       </article>
     </section>
 
@@ -77,6 +110,7 @@ app.innerHTML = `
         <span>Runtime</span>
         <button id="clear-console" class="text-button" type="button">Очистить</button>
       </div>
+
       <pre id="console-output">Готово к запуску.</pre>
     </section>
   </main>
@@ -96,26 +130,135 @@ const autoRun = document.querySelector("#auto-run");
 const fitPreview = document.querySelector("#fit-preview");
 const viewportWidth = document.querySelector("#viewport-width");
 const viewportHeight = document.querySelector("#viewport-height");
+const activeFileLabel = document.querySelector("#active-file-label");
+const fileList = document.querySelector("#file-list");
+const addFileButton = document.querySelector("#add-file");
+const deleteFileButton = document.querySelector("#delete-file");
 
 let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
 if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
+
+function cloneFiles(files) {
+  return JSON.parse(JSON.stringify(files));
+}
+
+function filesForExample(exampleId) {
+  const example = examples[exampleId];
+
+  if (example.files) {
+    return cloneFiles(example.files);
+  }
+
+  return {
+    "Main.qml": example.qml
+  };
+}
+
+function readStoredProject() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PROJECT_KEY) || "null");
+
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      typeof parsed["Main.qml"] === "string"
+    ) {
+      return parsed;
+    }
+  } catch (_) {
+    // Fall back to the selected example.
+  }
+
+  return filesForExample(currentExampleId);
+}
+
+let projectFiles = readStoredProject();
+let activeFile = localStorage.getItem(ACTIVE_FILE_KEY) || "Main.qml";
+
+if (typeof projectFiles[activeFile] !== "string") {
+  activeFile = "Main.qml";
+}
 
 exampleSelect.value = currentExampleId;
 autoRun.checked = localStorage.getItem(AUTO_RUN_KEY) === "true";
 fitPreview.checked = localStorage.getItem(FIT_PREVIEW_KEY) !== "false";
 viewportWidth.value = localStorage.getItem(VIEWPORT_WIDTH_KEY) || "560";
 viewportHeight.value = localStorage.getItem(VIEWPORT_HEIGHT_KEY) || "360";
-editor.value = localStorage.getItem(STORAGE_KEY) || examples[currentExampleId].qml;
-updateTestNote();
 
 let saveTimer;
 let autoRunTimer;
 
+function persistProject() {
+  localStorage.setItem(PROJECT_KEY, JSON.stringify(projectFiles));
+  localStorage.setItem(ACTIVE_FILE_KEY, activeFile);
+}
+
+function updateTestNote() {
+  const example = examples[currentExampleId];
+  testNote.innerHTML = `<strong>${example.name}:</strong> ${example.note}`;
+}
+
+function renderFileList() {
+  fileList.innerHTML = "";
+
+  Object.keys(projectFiles)
+    .sort((left, right) => {
+      if (left === "Main.qml") return -1;
+      if (right === "Main.qml") return 1;
+      return left.localeCompare(right);
+    })
+    .forEach(fileName => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `file-item${fileName === activeFile ? " is-active" : ""}`;
+      button.textContent = fileName;
+      button.title = fileName;
+
+      button.addEventListener("click", () => {
+        saveActiveFile();
+        activeFile = fileName;
+        persistProject();
+        renderEditor();
+      });
+
+      fileList.appendChild(button);
+    });
+}
+
+function renderEditor() {
+  activeFileLabel.textContent = activeFile;
+  editor.value = projectFiles[activeFile] || "";
+  deleteFileButton.disabled = activeFile === "Main.qml";
+  renderFileList();
+}
+
+function saveActiveFile() {
+  projectFiles[activeFile] = editor.value;
+  persistProject();
+}
+
+function resetProjectFromExample() {
+  projectFiles = filesForExample(currentExampleId);
+  activeFile = "Main.qml";
+  persistProject();
+  renderEditor();
+}
+
+function validateFileName(fileName) {
+  if (!fileName) return false;
+  if (fileName.includes("..") || fileName.startsWith("/")) return false;
+
+  return /^[A-Za-z_][A-Za-z0-9_/-]*\.qml$/.test(fileName);
+}
+
 editor.addEventListener("input", () => {
+  projectFiles[activeFile] = editor.value;
   saveState.textContent = "Сохранение…";
+
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    localStorage.setItem(STORAGE_KEY, editor.value);
+    persistProject();
     saveState.textContent = "Сохранено локально";
   }, 250);
 
@@ -133,8 +276,10 @@ editor.addEventListener("keydown", event => {
 
   if (event.key === "Tab") {
     event.preventDefault();
+
     const start = editor.selectionStart;
     const end = editor.selectionEnd;
+
     editor.setRangeText("    ", start, end, "end");
     editor.dispatchEvent(new Event("input"));
   }
@@ -143,8 +288,7 @@ editor.addEventListener("keydown", event => {
 exampleSelect.addEventListener("change", () => {
   currentExampleId = exampleSelect.value;
   localStorage.setItem(EXAMPLE_KEY, currentExampleId);
-  editor.value = examples[currentExampleId].qml;
-  localStorage.setItem(STORAGE_KEY, editor.value);
+  resetProjectFromExample();
   updateTestNote();
   runPreview();
 });
@@ -158,9 +302,54 @@ fitPreview.addEventListener("change", () => {
   runPreview();
 });
 
+addFileButton.addEventListener("click", () => {
+  const requestedName = window.prompt("Имя нового QML-файла", "Component.qml");
+  const fileName = requestedName?.trim();
+
+  if (!validateFileName(fileName)) {
+    window.alert("Используй имя вроде Component.qml или components/Card.qml.");
+    return;
+  }
+
+  if (typeof projectFiles[fileName] === "string") {
+    window.alert("Файл с таким именем уже существует.");
+    return;
+  }
+
+  projectFiles[fileName] = `import QtQuick 2.0
+
+Rectangle {
+    width: 240
+    height: 120
+    color: "#172033"
+}
+`;
+
+  activeFile = fileName;
+  persistProject();
+  renderEditor();
+  saveState.textContent = "Файл создан";
+});
+
+deleteFileButton.addEventListener("click", () => {
+  if (activeFile === "Main.qml") return;
+
+  if (!window.confirm(`Удалить ${activeFile}?`)) return;
+
+  delete projectFiles[activeFile];
+  activeFile = "Main.qml";
+  persistProject();
+  renderEditor();
+  saveState.textContent = "Файл удалён";
+});
+
 function clampViewportValue(value, fallback) {
   const number = Number.parseInt(value, 10);
-  if (!Number.isFinite(number)) return fallback;
+
+  if (!Number.isFinite(number)) {
+    return fallback;
+  }
+
   return Math.min(2000, Math.max(100, number));
 }
 
@@ -173,8 +362,10 @@ function getViewport() {
 
 function saveViewportAndRun() {
   const viewport = getViewport();
+
   viewportWidth.value = String(viewport.width);
   viewportHeight.value = String(viewport.height);
+
   localStorage.setItem(VIEWPORT_WIDTH_KEY, String(viewport.width));
   localStorage.setItem(VIEWPORT_HEIGHT_KEY, String(viewport.height));
 
@@ -187,11 +378,6 @@ function saveViewportAndRun() {
 viewportWidth.addEventListener("change", saveViewportAndRun);
 viewportHeight.addEventListener("change", saveViewportAndRun);
 
-function updateTestNote() {
-  const example = examples[currentExampleId];
-  testNote.innerHTML = `<strong>${example.name}:</strong> ${example.note}`;
-}
-
 function setRuntimeState(label, kind) {
   runtimeState.textContent = label;
   runtimeState.className = `status status-${kind}`;
@@ -203,40 +389,83 @@ function clearConsole() {
 }
 
 function appendConsole(message, level = "log") {
-  const prefix = level === "error" ? "[ERROR]" : level === "warn" ? "[WARN]" : "[LOG]";
+  const prefix =
+    level === "error"
+      ? "[ERROR]"
+      : level === "warn"
+        ? "[WARN]"
+        : "[LOG]";
+
   const nextLine = `${prefix} ${message}`;
+
   consoleOutput.textContent = consoleOutput.textContent
     ? `${consoleOutput.textContent}\n${nextLine}`
     : nextLine;
-  if (level === "error") consoleOutput.classList.add("has-error");
+
+  if (level === "error") {
+    consoleOutput.classList.add("has-error");
+  }
+
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
 }
 
 function runPreview() {
+  saveActiveFile();
+
+  if (typeof projectFiles["Main.qml"] !== "string") {
+    setRuntimeState("Ошибка", "error");
+    clearConsole();
+    appendConsole("В проекте отсутствует Main.qml.", "error");
+    return;
+  }
+
   setRuntimeState("Запуск…", "loading");
   clearConsole();
-  appendConsole("Создаётся новый изолированный QML runtime…");
-  preview.srcdoc = createPreviewDocument(editor.value, getViewport(), {
-    fit: fitPreview.checked
-  });
+
+  const fileCount = Object.keys(projectFiles).length;
+  appendConsole(`Создаётся QML runtime · файлов: ${fileCount}…`);
+
+  preview.srcdoc = createPreviewDocument(
+    projectFiles,
+    "Main.qml",
+    getViewport(),
+    {
+      fit: fitPreview.checked
+    }
+  );
 }
 
 window.addEventListener("message", event => {
   if (event.source !== preview.contentWindow) return;
 
   const data = event.data;
-  if (!data || data.source !== "qmlweb-preview") return;
+
+  if (!data || data.source !== "qmlweb-preview") {
+    return;
+  }
 
   if (data.type === "ready") {
     setRuntimeState("Работает", "ready");
-    const source = data.engineSource?.includes("/vendor/") ? "локальный runtime" : "CDN runtime";
+
+    const source = data.engineSource?.includes("/vendor/")
+      ? "локальный runtime"
+      : "CDN runtime";
+
     const viewport = data.viewport
       ? `${Math.round(data.viewport.width)}×${Math.round(data.viewport.height)}`
       : "размер неизвестен";
+
     const scale = Number.isFinite(data.scale)
       ? ` · масштаб ${Math.round(data.scale * 100)}%`
       : "";
-    appendConsole(`QML успешно запущен · ${source} · viewport ${viewport}${scale}.`);
+
+    const fileCount = Number.isFinite(data.fileCount)
+      ? ` · файлов ${data.fileCount}`
+      : "";
+
+    appendConsole(
+      `QML успешно запущен · ${source} · viewport ${viewport}${scale}${fileCount}.`
+    );
   }
 
   if (data.type === "log") {
@@ -250,12 +479,15 @@ window.addEventListener("message", event => {
 });
 
 runButton.addEventListener("click", runPreview);
+
 resetButton.addEventListener("click", () => {
-  editor.value = examples[currentExampleId].qml;
-  localStorage.setItem(STORAGE_KEY, editor.value);
-  saveState.textContent = "Сброшено";
+  resetProjectFromExample();
+  saveState.textContent = "Проект сброшен";
   runPreview();
 });
+
 clearConsoleButton.addEventListener("click", clearConsole);
 
+updateTestNote();
+renderEditor();
 runPreview();

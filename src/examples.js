@@ -1,4 +1,96 @@
 export const examples = {
+  multiFile: {
+    name: "Многофайловый проект",
+    note: "Main.qml использует отдельный компонент Card.qml через import \".\".",
+    files: {
+      "Main.qml": `import QtQuick 2.0
+import "."
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#0f172a"
+
+    property int progressValue: 68
+
+    Card {
+        anchors.centerIn: parent
+        title: "Отдельный Card.qml"
+        value: progressValue
+    }
+
+    Rectangle {
+        x: 180
+        y: 300
+        width: 200
+        height: 42
+        radius: 10
+        color: "#2563eb"
+
+        Text {
+            width: parent.width
+            y: 10
+            text: "Изменить значение"
+            color: "white"
+            font.pointSize: 13
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: progressValue = progressValue >= 100 ? 18 : progressValue + 16
+        }
+    }
+}`,
+      "Card.qml": `import QtQuick 2.0
+
+Rectangle {
+    width: 360
+    height: 210
+    radius: 22
+    color: "#172033"
+
+    property string title: "Карточка"
+    property int value: 50
+
+    Text {
+        x: 30
+        y: 28
+        width: 300
+        text: title
+        color: "white"
+        font.pointSize: 19
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Text {
+        x: 30
+        y: 82
+        width: 300
+        text: value + "%"
+        color: "#93c5fd"
+        font.pointSize: 24
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Rectangle {
+        x: 40
+        y: 145
+        width: 280
+        height: 18
+        radius: 9
+        color: "#263247"
+
+        Rectangle {
+            width: parent.width * value / 100
+            height: parent.height
+            radius: 9
+            color: "#22c55e"
+        }
+    }
+}`
+    }
+  },
   basic: {
     name: "Базовый пример",
     note: "Явные координаты, биндинг свойства и MouseArea.",
@@ -262,4 +354,4 @@ Rectangle {
   }
 };
 
-export const defaultExampleId = "basic";
+export const defaultExampleId = "multiFile";

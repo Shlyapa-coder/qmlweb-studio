@@ -200,3 +200,115 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
 #fit-preview {
   accent-color: #2563eb;
 }
+
+
+/* v0.6: файловый проект */
+.editor-workspace {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  min-height: 560px;
+  flex: 1;
+}
+
+.file-sidebar {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  border-right: 1px solid #20293a;
+  background: #0b111c;
+}
+
+.file-sidebar-header {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid #20293a;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.file-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.icon-button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid #263041;
+  border-radius: 8px;
+  color: #cbd5e1;
+  background: #111827;
+  font-weight: 800;
+}
+
+.icon-button:hover {
+  border-color: #3b82f6;
+  color: white;
+}
+
+.icon-button-danger:hover {
+  border-color: #ef4444;
+}
+
+.icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.file-list {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+}
+
+.file-item {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 9px 10px;
+  color: #94a3b8;
+  background: transparent;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 12px;
+}
+
+.file-item:hover {
+  color: #e2e8f0;
+  background: #111827;
+}
+
+.file-item.is-active {
+  border-color: #1d4ed8;
+  color: #dbeafe;
+  background: rgba(37, 99, 235, 0.18);
+}
+
+.file-sidebar-note {
+  margin-top: auto;
+  padding: 10px 12px;
+  border-top: 1px solid #20293a;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.editor-workspace #editor {
+  min-width: 0;
+  min-height: 560px;
+}
+
+@media (max-width: 700px) {
+  .editor-workspace {
+    grid-template-columns: 130px minmax(0, 1fr);
+  }
+}

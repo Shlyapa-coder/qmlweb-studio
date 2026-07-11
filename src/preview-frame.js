@@ -3,21 +3,73 @@ const CDN_ENGINE = "https://cdn.jsdelivr.net/npm/qmlweb@0.2.0/lib/qt.js";
 
 function clampViewportValue(value, fallback) {
   const number = Number.parseInt(value, 10);
-  if (!Number.isFinite(number)) return fallback;
+
+  if (!Number.isFinite(number)) {
+    return fallback;
+  }
+
   return Math.min(2000, Math.max(100, number));
 }
 
-export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
+function normalizeProjectFiles(files) {
+  const normalized = {};
+
+  for (const [fileName, source] of Object.entries(files || {})) {
+    if (typeof source !== "string") continue;
+
+    const safeName = fileName
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "");
+
+    if (!safeName || safeName.includes("..")) continue;
+
+    normalized[safeName] = source;
+  }
+
+  return normalized;
+}
+
+function createQmldir(files) {
+  return Object.keys(files)
+    .filter(fileName => {
+      if (fileName.includes("/")) return false;
+      if (fileName === "Main.qml") return false;
+
+      return /^[A-Z][A-Za-z0-9_]*\.qml$/.test(fileName);
+    })
+    .map(fileName => {
+      const componentName = fileName.slice(0, -4);
+      return `${componentName} 1.0 ${fileName}`;
+    })
+    .join("\n");
+}
+
+export function createPreviewDocument(
+  projectFiles,
+  entryFile = "Main.qml",
+  viewport = {},
+  options = {}
+) {
   const viewportWidth = clampViewportValue(viewport.width, 560);
   const viewportHeight = clampViewportValue(viewport.height, 360);
   const fitPreview = options.fit !== false;
-  const encodedSource = JSON.stringify(qmlSource).replace(/</g, "\\u003c");
+
+  const files = normalizeProjectFiles(projectFiles);
+  const generatedQmldir = createQmldir(files);
+
+  if (!files.qmldir && generatedQmldir) {
+    files.qmldir = generatedQmldir;
+  }
+
+  const encodedFiles = JSON.stringify(files).replace(/</g, "\\u003c");
+  const encodedEntry = JSON.stringify(entryFile).replace(/</g, "\\u003c");
 
   return `<!doctype html>
 <html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
   <style>
     * { box-sizing: border-box; }
 
@@ -72,6 +124,7 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
     }
   </style>
 </head>
+
 <body>
   <div id="loading">Загрузка QmlWeb…</div>
 
@@ -82,10 +135,12 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
   </div>
 
   <script>
-    const qmlSource = ${encodedSource};
+    const projectFiles = ${encodedFiles};
+    const entryFile = ${encodedEntry};
     const viewportWidth = ${viewportWidth};
     const viewportHeight = ${viewportHeight};
     const fitPreview = ${fitPreview};
+    const virtualBase = "https://qmlweb.local/project/";
 
     const send = (type, payload = {}) => parent.postMessage({
       source: "qmlweb-preview",
@@ -94,7 +149,9 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
     }, "*");
 
     function formatValue(value) {
-      if (value instanceof Error) return value.stack || value.message;
+      if (value instanceof Error) {
+        return value.stack || value.message;
+      }
 
       if (typeof value === "object") {
         try {
@@ -138,9 +195,13 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
     function loadScript(src) {
       return new Promise((resolve, reject) => {
         const script = document.createElement("script");
+
         script.src = src;
         script.onload = () => resolve(src);
-        script.onerror = () => reject(new Error("Не удалось загрузить " + src));
+        script.onerror = () => reject(
+          new Error("Не удалось загрузить " + src)
+        );
+
         document.head.appendChild(script);
       });
     }
@@ -160,8 +221,16 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
 
       const horizontalPadding = 48;
       const verticalPadding = 48;
-      const availableWidth = Math.max(1, shell.clientWidth - horizontalPadding);
-      const availableHeight = Math.max(1, shell.clientHeight - verticalPadding);
+
+      const availableWidth = Math.max(
+        1,
+        shell.clientWidth - horizontalPadding
+      );
+
+      const availableHeight = Math.max(
+        1,
+        shell.clientHeight - verticalPadding
+      );
 
       const scale = fitPreview
         ? Math.min(
@@ -173,34 +242,53 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
 
       const scaledWidth = Math.round(viewportWidth * scale);
       const scaledHeight = Math.round(viewportHeight * scale);
-      const freeVerticalSpace = Math.max(0, availableHeight - scaledHeight);
+      const freeVerticalSpace = Math.max(
+        0,
+        availableHeight - scaledHeight
+      );
 
       root.style.transform = "scale(" + scale + ")";
       scaleBox.style.width = scaledWidth + "px";
       scaleBox.style.height = scaledHeight + "px";
-      scaleBox.style.marginTop = Math.round(freeVerticalSpace / 2) + "px";
+      scaleBox.style.marginTop =
+        Math.round(freeVerticalSpace / 2) + "px";
 
       return scale;
     }
 
+    function registerVirtualFiles() {
+      QmlWeb.urlContentCache = QmlWeb.urlContentCache || {};
+
+      for (const [fileName, source] of Object.entries(projectFiles)) {
+        QmlWeb.urlContentCache[virtualBase + fileName] = source;
+      }
+    }
+
     async function run() {
       try {
+        if (!projectFiles[entryFile]) {
+          throw new Error("Не найден входной файл " + entryFile);
+        }
+
         const engineSource = await loadEngine();
 
         if (!window.QmlWeb || !window.QmlWeb.QMLEngine) {
           throw new Error("QmlWeb.QMLEngine не найден");
         }
 
+        registerVirtualFiles();
+
         const root = document.getElementById("qml-root");
         const engine = new QmlWeb.QMLEngine(root);
 
-        engine.loadQML(qmlSource, undefined, "Main.qml");
-        engine.start();
+        engine.loadFile(virtualBase + entryFile);
 
         const scale = updatePreviewScale();
         const loading = document.getElementById("loading");
 
-        if (loading) loading.remove();
+        if (loading) {
+          loading.remove();
+        }
 
         send("ready", {
           engineSource,
@@ -208,7 +296,10 @@ export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
             width: viewportWidth,
             height: viewportHeight
           },
-          scale
+          scale,
+          fileCount: Object.keys(projectFiles)
+            .filter(fileName => fileName !== "qmldir")
+            .length
         });
       } catch (error) {
         const loading = document.getElementById("loading");
