@@ -1,0 +1,18 @@
+{
+  "name": "qmlweb-studio-starter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "engine:local": "node scripts/use-local-qmlweb.mjs"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  },
+  "dependencies": {
+    "qmlweb": "^0.2.0"
+  }
+}
