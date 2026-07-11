@@ -7,9 +7,10 @@ function clampViewportValue(value, fallback) {
   return Math.min(2000, Math.max(100, number));
 }
 
-export function createPreviewDocument(qmlSource, viewport = {}) {
+export function createPreviewDocument(qmlSource, viewport = {}, options = {}) {
   const viewportWidth = clampViewportValue(viewport.width, 560);
   const viewportHeight = clampViewportValue(viewport.height, 360);
+  const fitPreview = options.fit !== false;
   const encodedSource = JSON.stringify(qmlSource).replace(/</g, "\\u003c");
 
   return `<!doctype html>
@@ -19,12 +20,15 @@ export function createPreviewDocument(qmlSource, viewport = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <style>
     * { box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; margin: 0; overflow: auto; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+    }
+
     body {
-      display: grid;
-      place-items: center;
-      min-width: 100%;
-      min-height: 100%;
       background:
         linear-gradient(45deg, #e5e7eb 25%, transparent 25%),
         linear-gradient(-45deg, #e5e7eb 25%, transparent 25%),
@@ -33,7 +37,29 @@ export function createPreviewDocument(qmlSource, viewport = {}) {
       background-size: 24px 24px;
       background-position: 0 0, 0 12px, 12px -12px, -12px 0;
     }
-    #qml-root { position: relative; width: ${viewportWidth}px; height: ${viewportHeight}px; }
+
+    #preview-shell {
+      position: absolute;
+      inset: 0;
+      overflow: auto;
+      padding: 24px;
+    }
+
+    #scale-box {
+      position: relative;
+      width: ${viewportWidth}px;
+      height: ${viewportHeight}px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+
+    #qml-root {
+      position: relative;
+      width: ${viewportWidth}px;
+      height: ${viewportHeight}px;
+      transform-origin: top left;
+    }
+
     #loading {
       position: fixed;
       inset: 0;
@@ -48,33 +74,61 @@ export function createPreviewDocument(qmlSource, viewport = {}) {
 </head>
 <body>
   <div id="loading">Загрузка QmlWeb…</div>
-  <div id="qml-root"></div>
+
+  <div id="preview-shell">
+    <div id="scale-box">
+      <div id="qml-root"></div>
+    </div>
+  </div>
+
   <script>
     const qmlSource = ${encodedSource};
-    const send = (type, payload = {}) => parent.postMessage({ source: "qmlweb-preview", type, ...payload }, "*");
+    const viewportWidth = ${viewportWidth};
+    const viewportHeight = ${viewportHeight};
+    const fitPreview = ${fitPreview};
+
+    const send = (type, payload = {}) => parent.postMessage({
+      source: "qmlweb-preview",
+      type,
+      ...payload
+    }, "*");
 
     function formatValue(value) {
       if (value instanceof Error) return value.stack || value.message;
+
       if (typeof value === "object") {
-        try { return JSON.stringify(value); } catch (_) { return String(value); }
+        try {
+          return JSON.stringify(value);
+        } catch (_) {
+          return String(value);
+        }
       }
+
       return String(value);
     }
 
     function sendLog(level, args) {
-      send("log", { level, message: args.map(formatValue).join(" ") });
+      send("log", {
+        level,
+        message: args.map(formatValue).join(" ")
+      });
     }
 
     window.addEventListener("error", event => {
-      send("error", { message: formatValue(event.error || event.message) });
+      send("error", {
+        message: formatValue(event.error || event.message)
+      });
     });
 
     window.addEventListener("unhandledrejection", event => {
-      send("error", { message: formatValue(event.reason) });
+      send("error", {
+        message: formatValue(event.reason)
+      });
     });
 
     for (const level of ["log", "warn", "error"]) {
       const original = console[level].bind(console);
+
       console[level] = (...args) => {
         original(...args);
         sendLog(level, args);
@@ -99,34 +153,77 @@ export function createPreviewDocument(qmlSource, viewport = {}) {
       }
     }
 
+    function updatePreviewScale() {
+      const shell = document.getElementById("preview-shell");
+      const scaleBox = document.getElementById("scale-box");
+      const root = document.getElementById("qml-root");
+
+      const horizontalPadding = 48;
+      const verticalPadding = 48;
+      const availableWidth = Math.max(1, shell.clientWidth - horizontalPadding);
+      const availableHeight = Math.max(1, shell.clientHeight - verticalPadding);
+
+      const scale = fitPreview
+        ? Math.min(
+            1,
+            availableWidth / viewportWidth,
+            availableHeight / viewportHeight
+          )
+        : 1;
+
+      const scaledWidth = Math.round(viewportWidth * scale);
+      const scaledHeight = Math.round(viewportHeight * scale);
+      const freeVerticalSpace = Math.max(0, availableHeight - scaledHeight);
+
+      root.style.transform = "scale(" + scale + ")";
+      scaleBox.style.width = scaledWidth + "px";
+      scaleBox.style.height = scaledHeight + "px";
+      scaleBox.style.marginTop = Math.round(freeVerticalSpace / 2) + "px";
+
+      return scale;
+    }
+
     async function run() {
       try {
         const engineSource = await loadEngine();
+
         if (!window.QmlWeb || !window.QmlWeb.QMLEngine) {
           throw new Error("QmlWeb.QMLEngine не найден");
         }
 
         const root = document.getElementById("qml-root");
         const engine = new QmlWeb.QMLEngine(root);
+
         engine.loadQML(qmlSource, undefined, "Main.qml");
         engine.start();
 
+        const scale = updatePreviewScale();
         const loading = document.getElementById("loading");
+
         if (loading) loading.remove();
+
         send("ready", {
           engineSource,
           viewport: {
-            width: ${viewportWidth},
-            height: ${viewportHeight}
-          }
+            width: viewportWidth,
+            height: viewportHeight
+          },
+          scale
         });
       } catch (error) {
         const loading = document.getElementById("loading");
-        if (loading) loading.textContent = "Ошибка запуска";
-        send("error", { message: formatValue(error) });
+
+        if (loading) {
+          loading.textContent = "Ошибка запуска";
+        }
+
+        send("error", {
+          message: formatValue(error)
+        });
       }
     }
 
+    window.addEventListener("resize", updatePreviewScale);
     run();
   <\/script>
 </body>

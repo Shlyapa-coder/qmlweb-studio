@@ -194,3 +194,9 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
   .workspace { grid-template-columns: 1fr; }
   #editor, #preview { min-height: 460px; }
 }
+
+
+/* v0.5: отдельный режим масштабирования Preview. */
+#fit-preview {
+  accent-color: #2563eb;
+}

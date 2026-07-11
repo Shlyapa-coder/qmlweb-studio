@@ -7,6 +7,7 @@ const EXAMPLE_KEY = "qmlweb-studio-example";
 const AUTO_RUN_KEY = "qmlweb-studio-auto-run";
 const VIEWPORT_WIDTH_KEY = "qmlweb-studio-viewport-width";
 const VIEWPORT_HEIGHT_KEY = "qmlweb-studio-viewport-height";
+const FIT_PREVIEW_KEY = "qmlweb-studio-fit-preview";
 const app = document.querySelector("#app");
 
 const exampleOptions = Object.entries(examples)
@@ -36,6 +37,10 @@ app.innerHTML = `
             <input id="viewport-height" type="number" min="100" max="2000" step="10" />
           </label>
         </div>
+        <label class="toggle">
+          <input id="fit-preview" type="checkbox" />
+          <span>Вписать</span>
+        </label>
         <label class="toggle">
           <input id="auto-run" type="checkbox" />
           <span>Автозапуск</span>
@@ -88,6 +93,7 @@ const saveState = document.querySelector("#save-state");
 const exampleSelect = document.querySelector("#example-select");
 const testNote = document.querySelector("#test-note");
 const autoRun = document.querySelector("#auto-run");
+const fitPreview = document.querySelector("#fit-preview");
 const viewportWidth = document.querySelector("#viewport-width");
 const viewportHeight = document.querySelector("#viewport-height");
 
@@ -96,6 +102,7 @@ if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
 
 exampleSelect.value = currentExampleId;
 autoRun.checked = localStorage.getItem(AUTO_RUN_KEY) === "true";
+fitPreview.checked = localStorage.getItem(FIT_PREVIEW_KEY) !== "false";
 viewportWidth.value = localStorage.getItem(VIEWPORT_WIDTH_KEY) || "560";
 viewportHeight.value = localStorage.getItem(VIEWPORT_HEIGHT_KEY) || "360";
 editor.value = localStorage.getItem(STORAGE_KEY) || examples[currentExampleId].qml;
@@ -144,6 +151,11 @@ exampleSelect.addEventListener("change", () => {
 
 autoRun.addEventListener("change", () => {
   localStorage.setItem(AUTO_RUN_KEY, String(autoRun.checked));
+});
+
+fitPreview.addEventListener("change", () => {
+  localStorage.setItem(FIT_PREVIEW_KEY, String(fitPreview.checked));
+  runPreview();
 });
 
 function clampViewportValue(value, fallback) {
@@ -204,7 +216,9 @@ function runPreview() {
   setRuntimeState("Запуск…", "loading");
   clearConsole();
   appendConsole("Создаётся новый изолированный QML runtime…");
-  preview.srcdoc = createPreviewDocument(editor.value, getViewport());
+  preview.srcdoc = createPreviewDocument(editor.value, getViewport(), {
+    fit: fitPreview.checked
+  });
 }
 
 window.addEventListener("message", event => {
@@ -219,7 +233,10 @@ window.addEventListener("message", event => {
     const viewport = data.viewport
       ? `${Math.round(data.viewport.width)}×${Math.round(data.viewport.height)}`
       : "размер неизвестен";
-    appendConsole(`QML успешно запущен · ${source} · viewport ${viewport}.`);
+    const scale = Number.isFinite(data.scale)
+      ? ` · масштаб ${Math.round(data.scale * 100)}%`
+      : "";
+    appendConsole(`QML успешно запущен · ${source} · viewport ${viewport}${scale}.`);
   }
 
   if (data.type === "log") {

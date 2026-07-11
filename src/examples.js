@@ -198,6 +198,51 @@ Rectangle {
 }`
   },
 
+  scaleAnchors: {
+    name: "Проверка scale + anchors",
+    note: "Regression-тест для открытой проблемы QmlWeb: центрирование дочернего элемента внутри масштабированного Item.",
+    qml: `import QtQuick 2.0
+
+Rectangle {
+    width: 560
+    height: 360
+    color: "#0f172a"
+
+    Rectangle {
+        id: scaledPanel
+        width: 220
+        height: 120
+        scale: 1.6
+        color: "#1d4ed8"
+        anchors.centerIn: parent
+
+        Rectangle {
+            width: 14
+            height: 14
+            radius: 7
+            color: "#facc15"
+            anchors.centerIn: parent
+        }
+
+        Text {
+            text: "CENTER"
+            color: "white"
+            font.pointSize: 16
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 72
+        }
+    }
+
+    Rectangle {
+        width: 4
+        height: 4
+        radius: 2
+        color: "#ef4444"
+        anchors.centerIn: parent
+    }
+}`
+  },
+
   syntaxError: {
     name: "Проверка ошибки",
     note: "Намеренно сломанный QML для проверки Runtime-консоли.",
