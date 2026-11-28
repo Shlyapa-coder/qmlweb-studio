@@ -1,4 +1,129 @@
+import { realScadaSensorFiles } from "./scada-real-example.js";
+
 export const examples = {
+  realScadaSensor: {
+    scada: true,
+    name: "SCADA · real Sensor + SchemaWrapper",
+    note: "Первый запуск реального SCADA-компонента из архива: SchemaWrapper + Sensor + SensorCore. Периферийные desktop-функции адаптированы для браузера.",
+    files: realScadaSensorFiles
+  },
+
+  scadaBridge: {
+    scada: true,
+    name: "SCADA Bridge · schemaUpdate",
+    note: "Проверяет паттерн реальной SCADA: subscribe(KKS) → Qt-подобный сигнал schemaUpdate → Connections.",
+    qml: `import QtQuick 2.15
+
+Rectangle {
+    width: 760
+    height: 420
+    color: "#111827"
+
+    property string sensorKks: "H1HLB50CS001A"
+    property real sensorValue: 0
+    property int updateCount: 0
+
+    Component.onCompleted: {
+        console.log("[QML SCADA] Component.onCompleted; subscribe", sensorKks)
+        input.subscribe([sensorKks])
+    }
+
+    Component.onDestruction: {
+        input.unsubscribe([sensorKks])
+    }
+
+    Connections {
+        target: input
+
+        function onSchemaUpdate(
+            catId,
+            elementName,
+            parameterName,
+            parameterValue,
+            groupParamName
+        ) {
+            if (elementName !== sensorKks)
+                return
+
+            if (parameterName !== "XQ01")
+                return
+
+            console.log(
+                "[QML SCADA] onSchemaUpdate",
+                elementName,
+                parameterName,
+                parameterValue
+            )
+            sensorValue = parseFloat(parameterValue)
+            updateCount = updateCount + 1
+        }
+    }
+
+    Text {
+        x: 60
+        y: 48
+        width: 640
+        text: "SCADA Web Bridge"
+        color: "white"
+        font.pointSize: 24
+        font.bold: true
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Text {
+        x: 60
+        y: 102
+        width: 640
+        text: "KKS: " + sensorKks + "   ·   параметр: XQ01"
+        color: "#94a3b8"
+        font.pointSize: 13
+        horizontalAlignment: Text.AlignHCenter
+    }
+
+    Rectangle {
+        x: 180
+        y: 165
+        width: 400
+        height: 145
+        radius: 18
+        color: "#172033"
+        border.width: 1
+        border.color: "#334155"
+
+        Text {
+            x: 25
+            y: 24
+            width: 350
+            text: sensorValue.toFixed(2)
+            color: sensorValue >= 80 ? "#fb7185" : "#86efac"
+            font.pointSize: 35
+            font.bold: true
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+            x: 25
+            y: 88
+            width: 350
+            text: "получено обновлений: " + updateCount
+            color: "#cbd5e1"
+            font.pointSize: 13
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    Text {
+        x: 60
+        y: 350
+        width: 640
+        text: "Меняй значение в панели SCADA Bridge сверху и нажимай «Отправить тег»"
+        color: "#60a5fa"
+        font.pointSize: 12
+        horizontalAlignment: Text.AlignHCenter
+    }
+}`
+  },
+
   multiFile: {
     name: "Многофайловый проект",
     note: "Main.qml использует отдельный компонент Card.qml через import \".\".",

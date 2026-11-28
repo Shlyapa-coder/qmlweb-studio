@@ -82,6 +82,36 @@ app.innerHTML = `
 
     <section class="test-note" id="test-note"></section>
 
+    <section id="scada-panel" class="scada-panel" hidden>
+      <div class="panel-header">
+        <span>SCADA Bridge</span>
+        <span id="scada-subscriptions" class="status status-idle">0 подписок</span>
+      </div>
+
+      <div class="scada-controls">
+        <label class="field scada-field scada-field-kks">
+          <span>KKS / элемент</span>
+          <input id="scada-element-name" type="text" value="H1HLB50CS001A" />
+        </label>
+
+        <label class="field scada-field">
+          <span>Параметр</span>
+          <input id="scada-parameter-name" type="text" value="XQ01" />
+        </label>
+
+        <label class="field scada-field">
+          <span>Значение</span>
+          <input id="scada-parameter-value" type="text" value="42.5" />
+        </label>
+
+        <button
+          id="scada-send-update"
+          class="button button-primary"
+          type="button"
+        >Отправить тег</button>
+      </div>
+    </section>
+
     <section class="workspace">
       <article class="panel editor-panel">
         <div class="panel-header">
@@ -171,9 +201,29 @@ const exportWebButton = document.querySelector("#export-web-button");
 const projectFileInput = document.querySelector("#project-file-input");
 const problemsList = document.querySelector("#problems-list");
 const problemsCount = document.querySelector("#problems-count");
+const scadaElementName = document.querySelector("#scada-element-name");
+const scadaParameterName = document.querySelector("#scada-parameter-name");
+const scadaParameterValue = document.querySelector("#scada-parameter-value");
+const scadaSendUpdate = document.querySelector("#scada-send-update");
+const scadaSubscriptions = document.querySelector("#scada-subscriptions");
+const scadaPanel = document.querySelector("#scada-panel");
 
 let currentExampleId = localStorage.getItem(EXAMPLE_KEY) || defaultExampleId;
 if (!examples[currentExampleId]) currentExampleId = defaultExampleId;
+
+function isScadaMode() {
+  return Boolean(examples[currentExampleId]?.scada);
+}
+
+function updateScadaPanelVisibility() {
+  const enabled = isScadaMode();
+  scadaPanel.hidden = !enabled;
+
+  if (!enabled) {
+    scadaSubscriptions.textContent = "0 подписок";
+    scadaSubscriptions.className = "status status-idle";
+  }
+}
 
 function cloneFiles(files) {
   return JSON.parse(JSON.stringify(files));
@@ -928,6 +978,7 @@ exampleSelect.addEventListener("change", () => {
   localStorage.setItem(EXAMPLE_KEY, currentExampleId);
   resetProjectFromExample();
   updateTestNote();
+  updateScadaPanelVisibility();
   syncViewportFromMainQml({ run: false, notify: false });
   runPreview();
 });
@@ -1114,6 +1165,41 @@ function appendConsole(message, level = "log") {
   consoleOutput.scrollTop = consoleOutput.scrollHeight;
 }
 
+function sendScadaUpdate() {
+  if (!isScadaMode()) {
+    appendConsole("SCADA Bridge доступен только в SCADA-примере.", "warn");
+    return;
+  }
+
+  const elementName = scadaElementName.value.trim();
+  const parameterName = scadaParameterName.value.trim();
+  const parameterValue = scadaParameterValue.value;
+
+  if (!elementName || !parameterName) {
+    appendConsole("SCADA: укажи KKS и параметр.", "warn");
+    return;
+  }
+
+  if (!preview.contentWindow) {
+    appendConsole("SCADA: Preview ещё не создан.", "warn");
+    return;
+  }
+
+  preview.contentWindow.postMessage({
+    source: "qmlweb-studio",
+    type: "scada-update",
+    catId: 0,
+    elementName,
+    parameterName,
+    parameterValue,
+    groupParamName: ""
+  }, "*");
+
+  appendConsole(
+    `SCADA → ${elementName}.${parameterName} = ${parameterValue}`
+  );
+}
+
 function runPreview() {
   saveActiveFile();
 
@@ -1136,7 +1222,8 @@ function runPreview() {
     "Main.qml",
     getViewport(),
     {
-      fit: fitPreview.checked
+      fit: fitPreview.checked,
+      scada: isScadaMode()
     }
   );
 }
@@ -1148,6 +1235,17 @@ window.addEventListener("message", event => {
 
   if (!data || data.source !== "qmlweb-preview") {
     return;
+  }
+
+  if (data.type === "scada-subscriptions") {
+    const count = Number.isFinite(data.count) ? data.count : 0;
+    scadaSubscriptions.textContent = `${count} подписок`;
+    scadaSubscriptions.className =
+      `status status-${count > 0 ? "ready" : "idle"}`;
+  }
+
+  if (data.type === "scada-event") {
+    appendConsole(data.message || "SCADA event");
   }
 
   if (data.type === "diagnostics") {
@@ -1195,6 +1293,21 @@ window.addEventListener("message", event => {
 syncViewportButton.addEventListener("click", () => {
   syncViewportFromMainQml();
 });
+
+scadaSendUpdate.addEventListener("click", sendScadaUpdate);
+
+for (const input of [
+  scadaElementName,
+  scadaParameterName,
+  scadaParameterValue
+]) {
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      sendScadaUpdate();
+    }
+  });
+}
 
 editorHost.addEventListener(
   "keydown",
@@ -1254,5 +1367,6 @@ clearConsoleButton.addEventListener("click", clearConsole);
 
 createEditor();
 updateTestNote();
+updateScadaPanelVisibility();
 renderEditor();
 runPreview();

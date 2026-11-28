@@ -413,3 +413,45 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); letter-spacing: -0.04em; }
   padding: 0 12px;
   white-space: nowrap;
 }
+
+
+/* v1.2 — SCADA compatibility bridge */
+.scada-panel {
+  overflow: hidden;
+  border: 1px solid #20293a;
+  border-radius: 16px;
+  background: #0a1019;
+}
+
+.scada-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 16px 16px;
+}
+
+.scada-field {
+  min-width: 150px;
+}
+
+.scada-field-kks {
+  min-width: 220px;
+}
+
+.scada-field input {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .scada-field,
+  .scada-field-kks {
+    min-width: 100%;
+  }
+}
+
+
+.scada-panel[hidden] {
+  display: none !important;
+}
